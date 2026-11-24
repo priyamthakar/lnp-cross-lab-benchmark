@@ -10,6 +10,8 @@ Complete, SHA-256-verified reproducibility and audit archive for:
 > ¹ *Department of Pharmaceutics, Institute of Pharmacy, Nirma University, S. G. Highway, Ahmedabad 382481, Gujarat, India*  
 > ² *Pharmaceutical Nanotechnology Research Laboratory, Department of Pharmaceutics, NIPER, Hyderabad 500037, Telangana, India*  
 ---
+Corresponding Author : *tjshah3@gmail.com*
+Additional Contact: *priyamthakar1@gmail.com*
 
 ## Key Verified Findings (Leave-One-Publication-Out `P3`, 36 Held-Out Studies / 23 L1 Author Clusters)
 
