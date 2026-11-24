@@ -1,0 +1,24 @@
+cff-version: 1.2.0
+message: "If you use this benchmark, curated cohort, or reproducibility archive, please cite it as below."
+title: "Benchmarking Cross-Publication Generalization of Lipid Nanoparticle Particle-Size Models: Reproducibility Archive (v1.2.0)"
+version: "1.2.0"
+date-released: "2026-11-24"
+license: MIT
+authors:
+  - family-names: "Thakar"
+    given-names: "Priyam"
+    affiliation: "Department of Pharmaceutics, Institute of Pharmacy, Nirma University, Ahmedabad, Gujarat, India"
+  - family-names: "Mehra"
+    given-names: "Neelesh Kumar"
+    affiliation: "Pharmaceutical Nanotechnology Research Laboratory, Department of Pharmaceutics, NIPER Hyderabad, Telangana, India"
+  - family-names: "Mehta"
+    given-names: "Tejal A."
+    email: "tejal.shah@nirmauni.ac.in"
+    affiliation: "Department of Pharmaceutics, Institute of Pharmacy, Nirma University, Ahmedabad, Gujarat, India"
+keywords:
+  - lipid nanoparticles
+  - particle size prediction
+  - cross-publication generalization
+  - cheminformatics benchmark
+  - graph neural networks
+  - reproducibility

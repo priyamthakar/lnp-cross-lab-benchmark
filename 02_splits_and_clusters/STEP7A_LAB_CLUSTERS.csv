@@ -1,0 +1,53 @@
+study_doi,year,journal,n_records,held_out,last_author,n_authors,cluster_last_author_rule,n_other_studies_in_cluster_last_author_rule,cluster_any_author_rule,n_other_studies_in_cluster_any_author_rule,fold_rho_3_seeds,fold_rho_5_seeds
+10.1002/adfm.202106727,2022,Advanced Functional Materials,39,True,Kerry E. Benenato,10,8,1,13,3,0.0218,0.0332
+10.1002/adma.201505822,2016,Advanced Materials,4,False,Daniel G. Anderson,10,23,6,14,19,,
+10.1002/adma.201606944,2017,Advanced Materials,2,False,Daniel G. Anderson,16,23,6,14,19,,
+10.1002/btm2.10580,2023,Bioengineering & Translational Medicine,8,True,Debadyuti Ghosh,7,25,1,16,1,0.619,0.619
+10.1002/jbm.a.37705,2024,Journal of Biomedical Materials Research Part A,3,False,Michael J. Mitchell,8,24,5,15,5,,
+10.1002/smll.201805097,2019,Small,11,True,Kathryn A. Whitehead,7,1,0,14,19,-0.0242,-0.0873
+10.1016/j.cej.2022.136310,2022,Chemical Engineering Journal,8,True,Defang Ouyang,15,2,0,1,0,0.0,0.0
+10.1016/j.ijpharm.2023.123050,2023,International Journal of Pharmaceutics,21,True,Aibing Yu,9,3,0,2,0,0.274,0.0916
+10.1016/j.jconrel.2005.06.014,2005,Journal of Controlled Release,4,False,Ian MacLachlan,4,4,0,14,19,,
+10.1016/j.jconrel.2016.05.059,2016,Journal of Controlled Release,12,True,Pieter R. Cullis,6,18,6,14,19,0.1646,0.066
+10.1016/j.jconrel.2019.10.028,2019,Journal of Controlled Release,16,True,Michael J. Mitchell,11,24,5,15,5,-0.2371,-0.2202
+10.1016/j.jconrel.2025.01.071,2025,Journal of Controlled Release,12,True,Yi Yan Yang,7,5,0,3,0,0.6216,0.5772
+10.1016/j.jpha.2024.100996,2024,Journal of Pharmaceutical Analysis,15,True,Seong Hoon Jeong,5,6,0,4,0,0.4119,0.5514
+10.1016/j.nano.2012.05.019,2013,"Nanomedicine: Nanotechnology, Biology, and Medicine",3,False,Pieter R. Cullis,8,18,6,14,19,,
+10.1016/j.nano.2016.12.014,2017,"Nanomedicine: Nanotechnology, Biology, and Medicine",3,False,Pieter R. Cullis,7,18,6,14,19,,
+10.1016/j.omtn.2019.01.013,2019,Molecular Therapy: Nucleic Acids,2,False,Luis A. Brito,19,7,0,13,3,,
+10.1016/j.ymthe.2018.03.010,2018,Molecular Therapy,11,True,Kerry E. Benenato,13,8,1,13,3,0.397,0.3491
+10.1021/acs.jpcb.5b02891,2015,The Journal of Physical Chemistry B,47,True,Pieter R. Cullis,5,18,6,14,19,-0.0599,-0.0296
+10.1021/acs.nanolett.0c01386,2020,Nano Letters,5,True,Gaurav Sahay,4,9,0,14,19,0.1333,0.08
+10.1021/acs.nanolett.1c01353,2021,Nano Letters,5,True,Michael J. Mitchell,10,24,5,15,5,0.3667,0.34
+10.1021/acs.nanolett.5b02497,2015,Nano Letters,40,True,Daniel G. Anderson,8,23,6,14,19,0.4013,0.4009
+10.1021/acsmedchemlett.8b00652,2019,ACS Medicinal Chemistry Letters,2,False,Atsushi Miwa,13,10,0,5,0,,
+10.1021/acsnano.8b01516,2018,ACS Nano,10,True,Pieter R. Cullis,8,18,6,14,19,0.5826,0.5859
+10.1021/acsnano.8b03640,2018,ACS Nano,2,False,James E. Dahlman,9,17,1,10,1,,
+10.1021/jacs.2c12893,2023,Journal of the American Chemical Society,2,False,Michael J. Mitchell,13,24,5,15,5,,
+10.1038/mtna.2014.61,2014,Molecular Therapy?Nucleic Acids,3,False,Pia V Kasperkovitz,10,11,0,14,19,,
+10.1038/nbt.1602,2010,Nature Biotechnology,14,True,Michael J Hope,41,12,0,14,19,0.4518,0.4392
+10.1038/ncomms5277,2014,Nature Communications,1,False,Daniel G. Anderson,16,23,6,14,19,,
+10.1038/s41434-022-00370-1,2023,Gene Therapy,9,True,Herve Cottet,7,13,0,6,0,0.0753,-0.2059
+10.1038/s41467-022-33157-4,2022,Nature Communications,8,True,Hai-Quan Mao,12,14,0,7,0,0.5924,0.4904
+10.1038/s41467-024-45422-9,2024,Nature Communications,95,True,Michael J. Mitchell,18,24,5,15,5,0.1933,0.0805
+10.1038/s41467-024-50093-7,2024,Nature Communications,7,True,Shuai Liu,17,15,0,8,0,0.1802,0.0288
+10.1038/s41467-024-50619-z,2024,Nature Communications,29,True,Bowen Li,13,16,0,9,0,-0.3613,-0.4379
+10.1038/s41551-021-00786-x,2021,Nature Biomedical Engineering,59,True,James E. Dahlman,12,17,1,10,1,-0.0328,-0.1348
+10.1038/s41563-020-00886-0,2021,Nature Materials,10,True,Daniel J. Siegwart,7,19,1,11,1,0.2328,0.1222
+10.1038/s41587-019-0247-3,2019,Nature Biotechnology,44,True,Daniel G. Anderson,13,23,6,14,19,0.1582,0.1682
+10.1039/c9nr02004g,2019,Nanoscale,10,True,Pieter R. Cullis,10,18,6,14,19,-0.2818,-0.3381
+10.1039/c9nr09347h,2019,Nanoscale,14,True,Pieter R. Cullis,5,18,6,14,19,0.6276,0.6259
+10.1039/d1bm01454d,2022,Biomaterials Science,5,True,Daniel J. Siegwart,8,19,1,11,1,-0.6,-0.56
+10.1039/d1na00712b,2022,Nanoscale Advances,18,True,Chun-Wan Yen,16,20,0,12,0,0.7665,0.54
+10.1039/d5nr00433k,2025,Nanoscale,1,False,Frank DeRosa,9,21,0,14,19,,
+10.1073/pnas.0910603106,2010,PNAS,9,True,Daniel G. Anderson,20,23,6,14,19,-0.3565,-0.3287
+10.1073/pnas.1209367109,2012,PNAS,6,True,Christian W. Mandl,19,22,0,13,3,0.1309,0.0786
+10.1073/pnas.1306529110,2013,PNAS,32,True,Daniel G. Anderson,7,23,6,14,19,-0.0372,-0.0133
+10.1073/pnas.2303567120,2023,PNAS,8,True,Michael J. Mitchell,13,24,5,15,5,-0.1604,0.0557
+10.1101/2023.11.09.565872,2023,bioRxiv,2,False,Debadyuti Ghosh,3,25,1,16,1,,
+10.1101/2024.09.27.614859,2024,bioRxiv,2,False,Zhuo Liu,9,26,0,17,0,,
+10.1126/sciadv.abc2315,2020,Science Advances,10,True,Yizhou Dong,20,27,0,18,0,0.2404,0.1806
+10.1126/sciadv.abf4398,2021,Science Advances,11,True,H. Lee,11,30,1,21,1,-0.132,-0.157
+10.1248/cpb.c24-00089,2024,Chemical and Pharmaceutical Bulletin,9,True,Koji Ukai,9,28,0,19,0,0.1639,0.0966
+10.3390/pr11061718,2023,Processes,4,False,Jochen Strube,3,29,0,20,0,,
+10.34133/bmr.0017,2024,Biomaterials Research,5,True,Hyukjin Lee,7,30,1,21,1,0.4667,0.28

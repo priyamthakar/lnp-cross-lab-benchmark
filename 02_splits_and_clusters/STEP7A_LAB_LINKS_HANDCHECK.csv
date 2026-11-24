@@ -1,0 +1,248 @@
+cand_id,verdict,reason
+1,confirm,full given name matches on a family name that is not very common; same field and period
+2,confirm,full given name matches on a family name that is not very common; same field and period
+3,confirm,full given name matches on a family name that is not very common; same field and period
+4,confirm,full given name matches on a family name that is not very common; same field and period
+5,confirm,full given name matches on a family name that is not very common; same field and period
+6,confirm,full given name matches on a family name that is not very common; same field and period
+7,confirm,full given name matches on a family name that is not very common; same field and period
+8,confirm,full given name matches on a family name that is not very common; same field and period
+9,confirm,initial-only match; the same two studies share 9 other full-name co-author(s)
+10,confirm,full given name matches on a family name that is not very common; same field and period
+11,confirm,full given name matches on a family name that is not very common; same field and period
+12,confirm,full given name matches on a family name that is not very common; same field and period
+13,confirm,full given name matches on a family name that is not very common; same field and period
+14,confirm,full given name matches on a family name that is not very common; same field and period
+15,confirm,full given name matches on a family name that is not very common; same field and period
+16,confirm,full given name matches on a family name that is not very common; same field and period
+17,confirm,initial-only match; the same two studies share 5 other full-name co-author(s)
+18,confirm,full given name matches on a family name that is not very common; same field and period
+19,confirm,full given name matches on a family name that is not very common; same field and period
+20,confirm,full given name matches on a family name that is not very common; same field and period
+21,reject,initial-only match and no other shared full-name co-author
+22,confirm,full given name matches on a family name that is not very common; same field and period
+23,confirm,initial-only match; the same two studies share 3 other full-name co-author(s)
+24,confirm,full given name matches on a family name that is not very common; same field and period
+25,confirm,full given name matches on a family name that is not very common; same field and period
+26,confirm,full given name matches on a family name that is not very common; same field and period
+27,confirm,full given name matches on a family name that is not very common; same field and period
+28,confirm,full given name matches on a family name that is not very common; same field and period
+29,confirm,initial-only match; the same two studies share 2 other full-name co-author(s)
+30,confirm,full given name matches on a family name that is not very common; same field and period
+31,confirm,full given name matches on a family name that is not very common; same field and period
+32,confirm,full given name matches on a family name that is not very common; same field and period
+33,confirm,full given name matches on a family name that is not very common; same field and period
+34,confirm,full given name matches on a family name that is not very common; same field and period
+35,confirm,full given name matches on a family name that is not very common; same field and period
+36,confirm,initial-only match; the same two studies share 6 other full-name co-author(s)
+37,confirm,full given name matches on a family name that is not very common; same field and period
+38,confirm,full name on a very common family name; the same two studies share 6 other full-name co-author(s)
+39,confirm,full given name matches on a family name that is not very common; same field and period
+40,confirm,full given name matches on a family name that is not very common; same field and period
+41,confirm,full given name matches on a family name that is not very common; same field and period
+42,reject,initial-only match and no other shared full-name co-author
+43,confirm,full given name matches on a family name that is not very common; same field and period
+44,confirm,initial-only match; the same two studies share 3 other full-name co-author(s)
+45,confirm,full given name matches on a family name that is not very common; same field and period
+46,confirm,full given name matches on a family name that is not very common; same field and period
+47,confirm,full given name matches on a family name that is not very common; same field and period
+48,confirm,full given name matches on a family name that is not very common; same field and period
+49,confirm,full given name matches on a family name that is not very common; same field and period
+50,confirm,initial-only match; the same two studies share 2 other full-name co-author(s)
+51,confirm,full given name matches on a family name that is not very common; same field and period
+52,confirm,full given name matches on a family name that is not very common; same field and period
+53,confirm,full given name matches on a family name that is not very common; same field and period
+54,confirm,full given name matches on a family name that is not very common; same field and period
+55,confirm,full given name matches on a family name that is not very common; same field and period
+56,confirm,full given name matches on a family name that is not very common; same field and period
+57,confirm,full given name matches on a family name that is not very common; same field and period
+58,confirm,full given name matches on a family name that is not very common; same field and period
+59,confirm,full given name matches on a family name that is not very common; same field and period
+60,confirm,full given name matches on a family name that is not very common; same field and period
+61,confirm,full given name matches on a family name that is not very common; same field and period
+62,confirm,full given name matches on a family name that is not very common; same field and period
+63,confirm,full name on a very common family name; the same two studies share 1 other full-name co-author(s)
+64,confirm,full given name matches on a family name that is not very common; same field and period
+65,confirm,full given name matches on a family name that is not very common; same field and period
+66,confirm,full given name matches on a family name that is not very common; same field and period
+67,confirm,full given name matches on a family name that is not very common; same field and period
+68,confirm,full given name matches on a family name that is not very common; same field and period
+69,confirm,full given name matches on a family name that is not very common; same field and period
+70,confirm,full name on a very common family name; the same two studies share 2 other full-name co-author(s)
+71,confirm,full given name matches on a family name that is not very common; same field and period
+72,confirm,full name on a very common family name; the same two studies share 2 other full-name co-author(s)
+73,confirm,full given name matches on a family name that is not very common; same field and period
+74,confirm,full name on a very common family name; the same two studies share 2 other full-name co-author(s)
+75,confirm,full given name matches on a family name that is not very common; same field and period
+76,confirm,full given name matches on a family name that is not very common; same field and period
+77,confirm,full name on a very common family name; the same two studies share 2 other full-name co-author(s)
+78,confirm,full given name matches on a family name that is not very common; same field and period
+79,confirm,full given name matches on a family name that is not very common; same field and period
+80,confirm,full name on a very common family name; the same two studies share 2 other full-name co-author(s)
+81,confirm,full given name matches on a family name that is not very common; same field and period
+82,confirm,full given name matches on a family name that is not very common; same field and period
+83,confirm,full given name matches on a family name that is not very common; same field and period
+84,confirm,full given name matches on a family name that is not very common; same field and period
+85,confirm,full given name matches on a family name that is not very common; same field and period
+86,confirm,full given name matches on a family name that is not very common; same field and period
+87,confirm,full given name matches on a family name that is not very common; same field and period
+88,confirm,full given name matches on a family name that is not very common; same field and period
+89,confirm,full given name matches on a family name that is not very common; same field and period
+90,confirm,full name on a very common family name; the same two studies share 3 other full-name co-author(s)
+91,confirm,full given name matches on a family name that is not very common; same field and period
+92,confirm,full given name matches on a family name that is not very common; same field and period
+93,confirm,full given name matches on a family name that is not very common; same field and period
+94,confirm,full given name matches on a family name that is not very common; same field and period
+95,confirm,full given name matches on a family name that is not very common; same field and period
+96,confirm,full given name matches on a family name that is not very common; same field and period
+97,confirm,full given name matches on a family name that is not very common; same field and period
+98,confirm,full given name matches on a family name that is not very common; same field and period
+99,reject,initial-only match and no other shared full-name co-author
+100,confirm,full given name matches on a family name that is not very common; same field and period
+101,confirm,full name on a very common family name; the same two studies share 2 other full-name co-author(s)
+102,confirm,full given name matches on a family name that is not very common; same field and period
+103,confirm,full given name matches on a family name that is not very common; same field and period
+104,confirm,full given name matches on a family name that is not very common; same field and period
+105,confirm,full name on a very common family name; the same two studies share 3 other full-name co-author(s)
+106,confirm,full given name matches on a family name that is not very common; same field and period
+107,confirm,full given name matches on a family name that is not very common; same field and period
+108,confirm,full name on a very common family name; the same two studies share 2 other full-name co-author(s)
+109,confirm,full given name matches on a family name that is not very common; same field and period
+110,confirm,full given name matches on a family name that is not very common; same field and period
+111,confirm,full given name matches on a family name that is not very common; same field and period
+112,confirm,full given name matches on a family name that is not very common; same field and period
+113,confirm,full given name matches on a family name that is not very common; same field and period
+114,confirm,full given name matches on a family name that is not very common; same field and period
+115,confirm,full given name matches on a family name that is not very common; same field and period
+116,confirm,full given name matches on a family name that is not very common; same field and period
+117,confirm,full given name matches on a family name that is not very common; same field and period
+118,confirm,full name on a very common family name; the same two studies share 2 other full-name co-author(s)
+119,confirm,full given name matches on a family name that is not very common; same field and period
+120,confirm,full given name matches on a family name that is not very common; same field and period
+121,confirm,full given name matches on a family name that is not very common; same field and period
+122,confirm,full name on a very common family name; the same two studies share 3 other full-name co-author(s)
+123,confirm,full given name matches on a family name that is not very common; same field and period
+124,confirm,full given name matches on a family name that is not very common; same field and period
+125,confirm,full given name matches on a family name that is not very common; same field and period
+126,confirm,full given name matches on a family name that is not very common; same field and period
+127,confirm,full given name matches on a family name that is not very common; same field and period
+128,confirm,full given name matches on a family name that is not very common; same field and period
+129,confirm,full given name matches on a family name that is not very common; same field and period
+130,confirm,full given name matches on a family name that is not very common; same field and period
+131,confirm,full given name matches on a family name that is not very common; same field and period
+132,confirm,full given name matches on a family name that is not very common; same field and period
+133,confirm,full given name matches on a family name that is not very common; same field and period
+134,confirm,full given name matches on a family name that is not very common; same field and period
+135,confirm,full given name matches on a family name that is not very common; same field and period
+136,confirm,full given name matches on a family name that is not very common; same field and period
+137,confirm,full given name matches on a family name that is not very common; same field and period
+138,confirm,full given name matches on a family name that is not very common; same field and period
+139,confirm,full given name matches on a family name that is not very common; same field and period
+140,confirm,full given name matches on a family name that is not very common; same field and period
+141,confirm,full given name matches on a family name that is not very common; same field and period
+142,confirm,full name on a very common family name; the same two studies share 2 other full-name co-author(s)
+143,confirm,full given name matches on a family name that is not very common; same field and period
+144,confirm,full given name matches on a family name that is not very common; same field and period
+145,confirm,full given name matches on a family name that is not very common; same field and period
+146,confirm,full given name matches on a family name that is not very common; same field and period
+147,confirm,full given name matches on a family name that is not very common; same field and period
+148,confirm,full given name matches on a family name that is not very common; same field and period
+149,confirm,full given name matches on a family name that is not very common; same field and period
+150,confirm,full given name matches on a family name that is not very common; same field and period
+151,confirm,full given name matches on a family name that is not very common; same field and period
+152,confirm,full given name matches on a family name that is not very common; same field and period
+153,confirm,full given name matches on a family name that is not very common; same field and period
+154,confirm,full given name matches on a family name that is not very common; same field and period
+155,confirm,full given name matches on a family name that is not very common; same field and period
+156,confirm,full given name matches on a family name that is not very common; same field and period
+157,confirm,full given name matches on a family name that is not very common; same field and period
+158,confirm,full given name matches on a family name that is not very common; same field and period
+159,confirm,full given name matches on a family name that is not very common; same field and period
+160,confirm,full given name matches on a family name that is not very common; same field and period
+161,confirm,full given name matches on a family name that is not very common; same field and period
+162,confirm,full given name matches on a family name that is not very common; same field and period
+163,confirm,full given name matches on a family name that is not very common; same field and period
+164,confirm,full given name matches on a family name that is not very common; same field and period
+165,reject,initial-only match and no other shared full-name co-author
+166,confirm,initial-only match; the same two studies share 2 other full-name co-author(s)
+167,confirm,full given name matches on a family name that is not very common; same field and period
+168,confirm,full given name matches on a family name that is not very common; same field and period
+169,confirm,full given name matches on a family name that is not very common; same field and period
+170,confirm,full given name matches on a family name that is not very common; same field and period
+171,confirm,initial-only match; the same two studies share 1 other full-name co-author(s)
+172,confirm,full given name matches on a family name that is not very common; same field and period
+173,confirm,full given name matches on a family name that is not very common; same field and period
+174,confirm,full given name matches on a family name that is not very common; same field and period
+175,confirm,full given name matches on a family name that is not very common; same field and period
+176,confirm,full given name matches on a family name that is not very common; same field and period
+177,confirm,full given name matches on a family name that is not very common; same field and period
+178,confirm,full given name matches on a family name that is not very common; same field and period
+179,confirm,full given name matches on a family name that is not very common; same field and period
+180,confirm,full given name matches on a family name that is not very common; same field and period
+181,confirm,full given name matches on a family name that is not very common; same field and period
+182,confirm,full given name matches on a family name that is not very common; same field and period
+183,confirm,full given name matches on a family name that is not very common; same field and period
+184,confirm,full given name matches on a family name that is not very common; same field and period
+185,confirm,full given name matches on a family name that is not very common; same field and period
+186,confirm,full given name matches on a family name that is not very common; same field and period
+187,confirm,full given name matches on a family name that is not very common; same field and period
+188,confirm,full given name matches on a family name that is not very common; same field and period
+189,confirm,full given name matches on a family name that is not very common; same field and period
+190,confirm,full given name matches on a family name that is not very common; same field and period
+191,confirm,full given name matches on a family name that is not very common; same field and period
+192,confirm,full given name matches on a family name that is not very common; same field and period
+193,confirm,full given name matches on a family name that is not very common; same field and period
+194,confirm,full given name matches on a family name that is not very common; same field and period
+195,confirm,full given name matches on a family name that is not very common; same field and period
+196,confirm,full given name matches on a family name that is not very common; same field and period
+197,confirm,full given name matches on a family name that is not very common; same field and period
+198,confirm,full given name matches on a family name that is not very common; same field and period
+199,confirm,full given name matches on a family name that is not very common; same field and period
+200,confirm,initial-only match; the same two studies share 1 other full-name co-author(s)
+201,confirm,full given name matches on a family name that is not very common; same field and period
+202,confirm,full given name matches on a family name that is not very common; same field and period
+203,confirm,full given name matches on a family name that is not very common; same field and period
+204,confirm,full given name matches on a family name that is not very common; same field and period
+205,confirm,full given name matches on a family name that is not very common; same field and period
+206,confirm,initial-only match; the same two studies share 6 other full-name co-author(s)
+207,confirm,full given name matches on a family name that is not very common; same field and period
+208,confirm,full given name matches on a family name that is not very common; same field and period
+209,confirm,full given name matches on a family name that is not very common; same field and period
+210,confirm,full given name matches on a family name that is not very common; same field and period
+211,confirm,full given name matches on a family name that is not very common; same field and period
+212,confirm,full given name matches on a family name that is not very common; same field and period
+213,confirm,full given name matches on a family name that is not very common; same field and period
+214,confirm,initial-only match; the same two studies share 3 other full-name co-author(s)
+215,confirm,full given name matches on a family name that is not very common; same field and period
+216,confirm,full given name matches on a family name that is not very common; same field and period
+217,confirm,full given name matches on a family name that is not very common; same field and period
+218,confirm,full given name matches on a family name that is not very common; same field and period
+219,reject,very common family name and no other shared full-name co-author
+220,confirm,full given name matches on a family name that is not very common; same field and period
+221,confirm,full given name matches on a family name that is not very common; same field and period
+222,confirm,full given name matches on a family name that is not very common; same field and period
+223,confirm,full given name matches on a family name that is not very common; same field and period
+224,confirm,full given name matches on a family name that is not very common; same field and period
+225,confirm,full given name matches on a family name that is not very common; same field and period
+226,confirm,full given name matches on a family name that is not very common; same field and period
+227,reject,very common family name and no other shared full-name co-author
+228,confirm,full given name matches on a family name that is not very common; same field and period
+229,confirm,full given name matches on a family name that is not very common; same field and period
+230,confirm,full given name matches on a family name that is not very common; same field and period
+231,confirm,full given name matches on a family name that is not very common; same field and period
+232,confirm,full given name matches on a family name that is not very common; same field and period
+233,confirm,full given name matches on a family name that is not very common; same field and period
+234,confirm,full given name matches on a family name that is not very common; same field and period
+235,confirm,full given name matches on a family name that is not very common; same field and period
+236,confirm,full given name matches on a family name that is not very common; same field and period
+237,confirm,full given name matches on a family name that is not very common; same field and period
+238,confirm,full given name matches on a family name that is not very common; same field and period
+239,confirm,full given name matches on a family name that is not very common; same field and period
+240,confirm,full given name matches on a family name that is not very common; same field and period
+241,confirm,full given name matches on a family name that is not very common; same field and period
+242,confirm,full given name matches on a family name that is not very common; same field and period
+243,reject,very common family name and no other shared full-name co-author
+244,confirm,"Four initial matches in matching author positions (M. Jeong/Michaela Jeong, J. Park/Jeongeun Park, H. Jung/Hyein Jung, H. Lee/Hyukjin Lee, the last two papers' last author), same topic (ionizable lipid nanoparticles for RNA delivery in the liver and by repeat dosing). Joint evidence, not any single initial; judged by reading both author lists."
+245,confirm,"Four initial matches in matching author positions (M. Jeong/Michaela Jeong, J. Park/Jeongeun Park, H. Jung/Hyein Jung, H. Lee/Hyukjin Lee, the last two papers' last author), same topic (ionizable lipid nanoparticles for RNA delivery in the liver and by repeat dosing). Joint evidence, not any single initial; judged by reading both author lists."
+246,confirm,"Four initial matches in matching author positions (M. Jeong/Michaela Jeong, J. Park/Jeongeun Park, H. Jung/Hyein Jung, H. Lee/Hyukjin Lee, the last two papers' last author), same topic (ionizable lipid nanoparticles for RNA delivery in the liver and by repeat dosing). Joint evidence, not any single initial; judged by reading both author lists."
+247,confirm,"Four initial matches in matching author positions (M. Jeong/Michaela Jeong, J. Park/Jeongeun Park, H. Jung/Hyein Jung, H. Lee/Hyukjin Lee, the last two papers' last author), same topic (ionizable lipid nanoparticles for RNA delivery in the liver and by repeat dosing). Joint evidence, not any single initial; judged by reading both author lists."

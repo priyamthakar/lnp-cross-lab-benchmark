@@ -1,0 +1,20 @@
+{
+ "n_cohort": 712,
+ "n_neither_or_not_four_numbers": 46,
+ "n_not_four_numbers": 2,
+ "vectors": {
+  "50, 10, 38.5, 1.5": 46
+ },
+ "n_with_bracket_note": 44,
+ "n_with_estimated_note": 39,
+ "n_studies": 6,
+ "strings": {
+  "50:38.5:10:1.5 (Estimated molar ratio 45-55:0-5:35-50:0-10)": 39,
+  "40:2.5:39.8:17.5 (cationic lipid:PEG-s-DMG:cholesterol:DSPC)": 3,
+  "variable based on N/P:1.5:38.5:10.5": 1,
+  "15:2:25:20+62": 1,
+  "35:16:46.5:2.5 (ionizable_lipid:cholesterol:DOPE:C14-mPEG2000)": 1,
+  "40:2:48:10 (DLinDMA:PEG-DMG:cholesterol:DSPC)": 1
+ },
+ "n_records_with_bracket_note_in_cohort": 44
+}

@@ -1,0 +1,45 @@
+{
+  "known_and_synthetic_seeds": [
+    42,
+    1337,
+    2026
+  ],
+  "n_held_out_studies": 36,
+  "n_rows": 712,
+  "n_studies": 52,
+  "n_test_rows_p3": 672,
+  "p3_primary_seeds": [
+    42,
+    1337,
+    2026,
+    7,
+    13
+  ],
+  "partitions_sha256": "d4a9edc734891beb193b6557fbb1378f84c5987d972f360875de1cd0c1479a2d",
+  "protocols": {
+    "P1": 8,
+    "P2a": 8,
+    "P2b": 8,
+    "P3": 36
+  },
+  "python": "3.12.10",
+  "rdkit": "2026.03.3",
+  "rows_sha256": "9789a7ab3cd5ecb27811680a8a0c7fa6f0ba1130c5388d38dd18596449d6b96b",
+  "source_clean_csv": "LNP_Atlas_Clean_Cohort_712.csv",
+  "source_clean_sha256": "d198b8066e1d126136b6a89248e5d90e2b7db73a8876497b9b8ca334d34dcbbc",
+  "tabular_cols_v1": [
+    "can_ion",
+    "can_help",
+    "can_ster",
+    "can_peg",
+    "Process_FlowRate_clean",
+    "Process_Ratio_AqOrg_clean",
+    "Process_Is_Microfluidic_clean",
+    "Process_pH_clean",
+    "ratio_missing",
+    "Process_FlowRate_missing",
+    "Process_Ratio_AqOrg_missing",
+    "Process_pH_missing"
+  ],
+  "version": "v1.1_clean"
+}
