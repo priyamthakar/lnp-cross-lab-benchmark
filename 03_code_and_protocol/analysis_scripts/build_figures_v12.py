@@ -18,6 +18,7 @@ Exports 600 DPI PNG + vector PDF + SVG to v1.2_optionA/figures/.
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import matplotlib
@@ -27,10 +28,10 @@ import numpy as np
 import pandas as pd
 import seaborn as sns
 
-ROOT = Path(r"D:\Python Projects\LNP-Atlas-New-Submission")
-DER111 = ROOT / "manuscript_build" / "final_v1_1_1" / "derived"
-V12 = ROOT / "v1.2_optionA"
-FIG_DIR = V12 / "figures"
+REPO_ROOT = Path(__file__).resolve().parents[2]
+DER111 = REPO_ROOT / "04_predictions_and_metrics"
+V12 = REPO_ROOT / "04_predictions_and_metrics"
+FIG_DIR = Path(os.environ.get("LNP_FIG_OUT_DIR", str(REPO_ROOT / "reproduced_figures")))
 FIG_DIR.mkdir(parents=True, exist_ok=True)
 
 C_BLUE = "#0072B2"

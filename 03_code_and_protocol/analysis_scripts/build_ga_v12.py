@@ -10,6 +10,7 @@ Generates the Clean v1.2 Graphical Abstract from verified metric ledgers:
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import matplotlib
@@ -19,10 +20,10 @@ import matplotlib.pyplot as plt
 import numpy as np
 import seaborn as sns
 
-ROOT = Path(r"D:\Python Projects\LNP-Atlas-New-Submission")
-DER111 = ROOT / "manuscript_build" / "final_v1_1_1" / "derived"
-V12 = ROOT / "v1.2_optionA"
-GA_DIR = V12 / "graphical_abstract"
+REPO_ROOT = Path(__file__).resolve().parents[2]
+DER111 = REPO_ROOT / "04_predictions_and_metrics"
+V12 = REPO_ROOT / "04_predictions_and_metrics"
+GA_DIR = Path(os.environ.get("LNP_GA_OUT_DIR", str(REPO_ROOT / "reproduced_graphical_abstract")))
 GA_DIR.mkdir(parents=True, exist_ok=True)
 
 C_BLUE = "#0072B2"

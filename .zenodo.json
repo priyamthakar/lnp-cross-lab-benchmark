@@ -1,0 +1,42 @@
+{
+  "title": "Benchmarking Cross-Publication Generalization of Lipid Nanoparticle Particle-Size Models — Reproducibility & Audit Archive (v1.2.0)",
+  "upload_type": "dataset",
+  "version": "1.2.0",
+  "publication_date": "2026-11-24",
+  "creators": [
+    {
+      "name": "Thakar, Priyam",
+      "affiliation": "Department of Pharmaceutics, Institute of Pharmacy, Nirma University, Ahmedabad 382481, Gujarat, India"
+    },
+    {
+      "name": "Mehra, Neelesh Kumar",
+      "affiliation": "Pharmaceutical Nanotechnology Research Laboratory, Department of Pharmaceutics, National Institute of Pharmaceutical Education and Research (NIPER), Hyderabad 500037, Telangana, India"
+    },
+    {
+      "name": "Mehta, Tejal A.",
+      "affiliation": "Department of Pharmaceutics, Institute of Pharmacy, Nirma University, Ahmedabad 382481, Gujarat, India"
+    }
+  ],
+  "description": "Complete SHA-256-verified reproducibility and audit archive for the manuscript \"Benchmarking Cross-Publication Generalization of Lipid Nanoparticle Particle-Size Models\". Contains the authoritative curated 712-formulation LNP Atlas cohort (SHA-256 d198b8066e1d126136b6a89248e5d90e2b7db73a8876497b9b8ca334d34dcbbc), row-level curation and missingness flags, 11-article / 177-row verbatim open-access molar-ratio audit, frozen P1/P2a/P2b/P3 split manifests, hand-verified L1 (30 last-author) and L2 (21 any-author) authorship clusters, model training and CPU analysis scripts, complete prediction archives for all 7,716 neural and tree runs (222,899 test predictions, 0 failed, 203 constant-prediction undefined-rho runs), machine-readable run accounting tables and metric ledgers, publication figures, Supporting Information PDF, and exact software/hardware environment lockfiles.",
+  "access_right": "open",
+  "license": "cc-by-4.0",
+  "keywords": [
+    "lipid nanoparticles",
+    "LNP Atlas",
+    "particle size prediction",
+    "cross-publication generalization",
+    "cheminformatics benchmark",
+    "graph neural networks",
+    "generalized additive models",
+    "reproducibility archive"
+  ],
+  "related_identifiers": [
+    {
+      "identifier": "10.5281/zenodo.17243733",
+      "relation": "isDerivedFrom",
+      "resource_type": "dataset",
+      "scheme": "doi"
+    }
+  ],
+  "notes": "Release lineage: v1.2.0 is the analysis, visualization, and deposit packaging release consuming the frozen v1.1.1 7,716-run neural/tree prediction archives (stage_0..7.tar.gz) computed on the single authoritative cohort SHA-256 d198b8066e1d126136b6a89248e5d90e2b7db73a8876497b9b8ca334d34dcbbc. Code is MIT-licensed; curated data and documentation are CC BY 4.0."
+}

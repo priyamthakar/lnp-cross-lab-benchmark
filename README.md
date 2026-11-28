@@ -10,19 +10,19 @@ Complete, SHA-256-verified reproducibility and audit archive for:
 > ¹ *Department of Pharmaceutics, Institute of Pharmacy, Nirma University, S. G. Highway, Ahmedabad 382481, Gujarat, India*  
 > ² *Pharmaceutical Nanotechnology Research Laboratory, Department of Pharmaceutics, NIPER, Hyderabad 500037, Telangana, India*  
 ---
-Corresponding Author : *tjshah3@gmail.com*
-Additional Contact: *priyamthakar1@gmail.com*
+Corresponding Author: `tjshah3@gmail.com` (`tejal.shah@nirmauni.ac.in`)  
+Additional Contact: `priyamthakar1@gmail.com`
 
 ## Key Verified Findings (Leave-One-Publication-Out `P3`, 36 Held-Out Studies / 23 L1 Author Clusters)
 
 | Model Class | P3 Equal-Weight Mean ρ (95% L1 CI) | Key Takeaway |
 |---|---:|---|
 | **12-Feature Spline GAM (zero chemistry)** | **+0.323** (+0.217 to +0.423) | Top overall ranking performance without molecular graphs |
-| **Attention-off 4-GIN (`A1`)** | **+0.305** (+0.200 to +0.411) | Exceeds reference `G0c` (`G0c − A1 = −0.033`, L1 *p* = 0.024) |
+| **Attention-off 4-GIN (`A1`)** | **+0.305** (+0.199 to +0.407) | Nominally exceeds reference `G0c` (`G0c − A1 = −0.033`, L1 *p* = 0.024; Holm-adjusted *p* = 0.475) |
 | **44-Descriptor + 12-Tabular Ridge** | **+0.273** (+0.137 to +0.396) | Matches 628,861-param `G0c` (`Δ = −0.0004`, L1 *p* = 0.994) |
 | **Reference 4-GIN + Cross-Attention (`G0c`)** | **+0.273** (+0.156 to +0.381) | No detectable advantage over simpler tabular/chemical baselines |
 | **Zero-Training Physical Rule (`−PEG mol%`)** | **+0.188** (+0.067 to +0.300) | 0 parameters; recovers ~69% of `G0c`, beats default LightGBM (+0.139) & nested RF (+0.142) |
-| **Zero-Shot Raw-Size Prediction (`GR`)** | Pooled MAE **46.6 nm** vs. **42.6 nm** constant | Fails to outperform constant geometric training mean (`slope = −0.042`); 60–100 nm screening fails vs. random (48.1% vs. 44.3%, *p* = 0.700) |
+| **Zero-Shot Raw-Size Prediction (`GR`)** | Pooled MAE **46.6 nm** vs. **42.6 nm** constant | Fails to outperform each fold's constant geometric training mean (`slope = −0.042`); 60–100 nm screening fails vs. random (48.1% vs. 44.3%, *p* = 0.700) |
 
 ---
 
@@ -46,7 +46,7 @@ Additional Contact: *priyamthakar1@gmail.com*
 ├── 03_code_and_protocol/        # Frozen protocol, neural/tree runners, and Clean v1.2 CPU analysis & figure scripts
 ├── 04_predictions_and_metrics/  # Complete 7,716-run prediction archives (stage_0..7), run accounting & JSON ledgers
 ├── 05_environment/              # Colab GPU & local CPU package lockfiles + R0 determinism verification log
-├── docs/                        # Supporting Information PDF (Notes S1-S5 + Tables S1-S20)
+├── docs/                        # Supporting Information PDF (Notes S1-S4 + Tables S1-S19)
 ├── figures/                     # High-resolution Figures 1-4 and Graphical Abstract
 ├── CITATION.cff                 # Standard citation metadata
 ├── LICENSE                      # MIT (code) / CC BY 4.0 (data & docs)
@@ -64,4 +64,14 @@ sha256sum -c SHA256SUMS.txt
 
 # Windows (PowerShell)
 python -c "import hashlib, pathlib; [print('FAIL', r) for h, r in (l.split('  ',1) for l in open('SHA256SUMS.txt')) if hashlib.sha256(pathlib.Path(r.strip()).read_bytes()).hexdigest() != h] or print('ALL CHECKSUMS VERIFIED')"
+```
+
+## Self-Contained CPU Analysis & Figure Regeneration
+
+All CPU analysis and figure scripts resolve paths relative to the repository root and read the 7,716 deposited runs directly from `04_predictions_and_metrics/stage_archives_7716_runs/stage_*.tar.gz`:
+
+```bash
+python 03_code_and_protocol/analysis_scripts/optionA_cpu_analyses.py
+python 03_code_and_protocol/analysis_scripts/build_figures_v12.py
+python 03_code_and_protocol/analysis_scripts/build_ga_v12.py
 ```

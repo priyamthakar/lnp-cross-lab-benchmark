@@ -31,9 +31,15 @@ Computes every Option A reviewer-requested analysis:
 """
 from __future__ import annotations
 
+import fnmatch
+import io
 import json
 import math
+import os
+import shutil
 import sys
+import tarfile
+import tempfile
 import warnings
 from pathlib import Path
 
@@ -48,17 +54,18 @@ from sklearn.preprocessing import SplineTransformer, StandardScaler
 
 warnings.filterwarnings("ignore")
 
-ROOT = Path(r"D:\Python Projects\LNP-Atlas-New-Submission")
-V111 = ROOT / "v1.1.1"
-PKG = V111 / "step2_package"
-RES = V111 / "results_colab_v1_1" / "20261121T061120Z-3c2d11f17d" / "results"
-DER111 = ROOT / "manuscript_build" / "final_v1_1_1" / "derived"
-FOLLOW_ON = ROOT / "follow_on_2026-11-21"
-EVIDENCE_CSV = Path(r"D:\Python Projects\LNP-MFGO\JCIM_improved_2026-11\ratio_order_check\EVIDENCE_2026-11-20.csv")
-OUT_DIR = ROOT / "v1.2_optionA"
+REPO_ROOT = Path(__file__).resolve().parents[2]
+PKG = REPO_ROOT / "02_splits_and_clusters"
+STAGE_ARCHIVES = REPO_ROOT / "04_predictions_and_metrics" / "stage_archives_7716_runs"
+RES = Path(os.environ["LNP_RESULTS_DIR"]) if os.environ.get("LNP_RESULTS_DIR") else STAGE_ARCHIVES
+DER111 = REPO_ROOT / "04_predictions_and_metrics"
+EXPOSURE_CSV = REPO_ROOT / "02_splits_and_clusters" / "v2_lab_exposure_v1_1_1.csv"
+FOLLOW_ON = REPO_ROOT / "04_predictions_and_metrics"
+EVIDENCE_CSV = REPO_ROOT / "01_data_and_curation" / "manual_ratio_audit" / "EVIDENCE_2026-11-20.csv"
+OUT_DIR = Path(os.environ.get("LNP_ANALYSIS_OUT_DIR", str(REPO_ROOT / "reproduced_v12_outputs")))
 OUT_DIR.mkdir(parents=True, exist_ok=True)
 
-sys.path.insert(0, str(PKG / "code"))
+sys.path.insert(0, str(REPO_ROOT / "03_code_and_protocol" / "benchmark_runners"))
 import gnn_runner_v1 as R  # noqa: E402
 import tree_runner_v1 as T  # noqa: E402
 
@@ -161,47 +168,107 @@ def sign_flip_p(diffs: np.ndarray, n_draws: int = 20000, seed: int = 20261122) -
     return float((np.sum(null >= obs - 1e-12) + 1.0) / (n_draws + 1.0))
 
 
-def load_saved_predictions() -> dict:
-    """Load P3 predictions for all neural, tree, sensitivity, and raw arms, plus P1/P2a/P2b for ladder/NSE."""
-    p3_dirs = [RES / "s1_p3_neural", RES / "s5_sensitivity", RES / "s6_trees", RES / "s3_raw" / "P3"]
-    p3_preds: dict[str, dict[str, list[dict]]] = {}
-    for d in p3_dirs:
-        if not d.exists():
-            continue
-        for jf in sorted(d.glob("*__P3__f*.json")):
-            meta = json.loads(jf.read_text(encoding="utf-8"))
-            arm = meta["arm"]
-            part = meta["partition"]
-            with np.load(jf.with_suffix(".npz")) as z:
-                rec = {
-                    "seed": int(meta["seed"]),
-                    "row_id": z["row_id"].astype(int),
-                    "y_true": z["y_true"].astype(float),
-                    "y_pred": z["y_pred"].astype(float),
-                    "metrics": meta.get("metrics", {}),
-                }
-            p3_preds.setdefault(arm, {}).setdefault(part, []).append(rec)
+def _iter_archive_runs(archive_path: Path, prefix: str, name_pattern: str):
+    """Yield (meta, npz_bytes) for matching json/npz pairs inside a stage tar.gz archive."""
+    if not archive_path.exists():
+        return
+    with tarfile.open(archive_path, "r:gz") as tf:
+        members = {m.name: m for m in tf.getmembers() if m.isfile()}
+        matched = sorted(
+            n for n in members
+            if n.startswith(prefix) and fnmatch.fnmatch(n[len(prefix):], name_pattern) and "/" not in n[len(prefix):]
+        )
+        for jname in matched:
+            nname = jname[:-5] + ".npz"
+            if nname not in members:
+                continue
+            meta = json.loads(tf.extractfile(members[jname]).read().decode("utf-8"))
+            npz_bytes = tf.extractfile(members[nname]).read()
+            yield meta, npz_bytes
 
-    # Load P1, P2a, P2b for G0c, NSE, A1, C1, C2, T1-XGB-nst, T1-LGB-def, T1-RF-nst
+
+def load_saved_predictions() -> dict:
+    """Load P3 predictions for all neural, tree, sensitivity, and raw arms, plus P1/P2a/P2b for ladder/NSE.
+
+    Supports either an extracted results directory (LNP_RESULTS_DIR) or direct in-memory reading from
+    the repository's 04_predictions_and_metrics/stage_archives_7716_runs/stage_*.tar.gz archives.
+    """
+    p3_preds: dict[str, dict[str, list[dict]]] = {}
     ladder_arms = {"G0c", "NSE", "A1", "C1", "C2", "T1-XGB-nst", "T1-LGB-def", "T1-RF-nst"}
     ladder_preds: dict[str, dict[str, dict[str, list[dict]]]] = {}
-    for proto in ("P1", "P2a", "P2b"):
-        for d in (RES / "s2_ladder" / proto, RES / "s6_trees"):
+
+    if (RES / "s1_p3_neural").exists():
+        p3_dirs = [RES / "s1_p3_neural", RES / "s5_sensitivity", RES / "s6_trees", RES / "s3_raw" / "P3"]
+        for d in p3_dirs:
             if not d.exists():
                 continue
-            for jf in sorted(d.glob(f"*__{proto}__*.json")):
+            for jf in sorted(d.glob("*__P3__f*.json")):
                 meta = json.loads(jf.read_text(encoding="utf-8"))
                 arm = meta["arm"]
-                if arm not in ladder_arms:
-                    continue
+                part = meta["partition"]
                 with np.load(jf.with_suffix(".npz")) as z:
                     rec = {
                         "seed": int(meta["seed"]),
                         "row_id": z["row_id"].astype(int),
                         "y_true": z["y_true"].astype(float),
                         "y_pred": z["y_pred"].astype(float),
+                        "metrics": meta.get("metrics", {}),
                     }
-                ladder_preds.setdefault(proto, {}).setdefault(arm, {}).setdefault(meta["partition"], []).append(rec)
+                p3_preds.setdefault(arm, {}).setdefault(part, []).append(rec)
+
+        for proto in ("P1", "P2a", "P2b"):
+            for d in (RES / "s2_ladder" / proto, RES / "s6_trees"):
+                if not d.exists():
+                    continue
+                for jf in sorted(d.glob(f"*__{proto}__*.json")):
+                    meta = json.loads(jf.read_text(encoding="utf-8"))
+                    arm = meta["arm"]
+                    if arm not in ladder_arms:
+                        continue
+                    with np.load(jf.with_suffix(".npz")) as z:
+                        rec = {
+                            "seed": int(meta["seed"]),
+                            "row_id": z["row_id"].astype(int),
+                            "y_true": z["y_true"].astype(float),
+                            "y_pred": z["y_pred"].astype(float),
+                        }
+                    ladder_preds.setdefault(proto, {}).setdefault(arm, {}).setdefault(meta["partition"], []).append(rec)
+    else:
+        p3_sources = [
+            (RES / "stage_1.tar.gz", "s1_p3_neural/"),
+            (RES / "stage_5.tar.gz", "s5_sensitivity/"),
+            (RES / "stage_6.tar.gz", "s6_trees/"),
+            (RES / "stage_3.tar.gz", "s3_raw/P3/"),
+        ]
+        for arch, prefix in p3_sources:
+            for meta, npz_bytes in _iter_archive_runs(arch, prefix, "*__P3__f*.json"):
+                arm = meta["arm"]
+                part = meta["partition"]
+                with np.load(io.BytesIO(npz_bytes)) as z:
+                    rec = {
+                        "seed": int(meta["seed"]),
+                        "row_id": z["row_id"].astype(int),
+                        "y_true": z["y_true"].astype(float),
+                        "y_pred": z["y_pred"].astype(float),
+                        "metrics": meta.get("metrics", {}),
+                    }
+                p3_preds.setdefault(arm, {}).setdefault(part, []).append(rec)
+
+        for proto in ("P1", "P2a", "P2b"):
+            for arch, prefix in ((RES / "stage_2.tar.gz", f"s2_ladder/{proto}/"), (RES / "stage_6.tar.gz", "s6_trees/")):
+                for meta, npz_bytes in _iter_archive_runs(arch, prefix, f"*__{proto}__*.json"):
+                    arm = meta["arm"]
+                    if arm not in ladder_arms:
+                        continue
+                    with np.load(io.BytesIO(npz_bytes)) as z:
+                        rec = {
+                            "seed": int(meta["seed"]),
+                            "row_id": z["row_id"].astype(int),
+                            "y_true": z["y_true"].astype(float),
+                            "y_pred": z["y_pred"].astype(float),
+                        }
+                    ladder_preds.setdefault(proto, {}).setdefault(arm, {}).setdefault(meta["partition"], []).append(rec)
+
     return {"P3": p3_preds, "ladder": ladder_preds}
 
 
@@ -1390,13 +1457,24 @@ def reconcile_study_difficulty() -> dict:
 
 def main():
     print("Loading clean manifest, TreeData (RDKit descriptors + ECFP4), and saved v1.1.1 predictions...")
-    rows_df = pd.read_csv(V111 / "step2_package" / "manifest_v1.1" / "rows.csv")
-    parts_df = pd.read_csv(V111 / "step2_package" / "manifest_v1.1" / "partitions.csv")
-    fold_sum_df = pd.read_csv(V111 / "step2_package" / "manifest_v1.1" / "fold_summary.csv")
-    exposure_df = pd.read_csv(DER111 / "v2_lab_exposure_v1_1_1.csv")
+    rows_df = pd.read_csv(PKG / "manifest_v1.1" / "rows.csv")
+    parts_df = pd.read_csv(PKG / "manifest_v1.1" / "partitions.csv")
+    fold_sum_df = pd.read_csv(PKG / "manifest_v1.1" / "fold_summary.csv")
+    exposure_df = pd.read_csv(EXPOSURE_CSV)
 
     folds = build_p3_targets_and_splits(rows_df, parts_df, fold_sum_df)
-    tree_data = T.TreeData(str(PKG))
+    if (PKG / "data" / "LNP_Atlas_Clean_Cohort_712.csv").exists():
+        tree_data = T.TreeData(str(PKG))
+    else:
+        with tempfile.TemporaryDirectory(prefix="lnp_pkg_") as stage_dir:
+            stage = Path(stage_dir)
+            (stage / "data").mkdir(parents=True, exist_ok=True)
+            shutil.copy2(
+                REPO_ROOT / "01_data_and_curation" / "LNP_Atlas_Clean_Cohort_712.csv",
+                stage / "data" / "LNP_Atlas_Clean_Cohort_712.csv",
+            )
+            shutil.copytree(PKG / "manifest_v1.1", stage / "manifest_v1.1")
+            tree_data = T.TreeData(str(stage))
     saved = load_saved_predictions()
 
     print("1/7 Running interpretable single-variable, ablated tabular, GAM, and low-dim chemical baselines...")
