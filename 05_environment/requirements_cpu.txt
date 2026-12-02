@@ -1,0 +1,14 @@
+# Installable CPU environment for reproducing all Clean v1.2 data curation,
+# tabular/GAM/chemical baselines, cluster-bootstrap inference, and figures.
+# Tested on Python 3.12 (see local_cpu_pip_freeze.txt for historical full freeze).
+numpy==2.4.6
+pandas==2.3.3
+scipy==1.17.1
+scikit-learn==1.8.0
+rdkit==2026.3.3
+lightgbm==4.6.0
+xgboost==3.3.0
+matplotlib==3.10.9
+seaborn==0.13.2
+pillow==12.2.0
+python-docx==1.2.0

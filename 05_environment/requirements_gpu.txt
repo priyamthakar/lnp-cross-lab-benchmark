@@ -1,0 +1,15 @@
+# Installable GPU environment for reproducing all 7,716 Colab G4 neural & tree runs.
+# Tested on Python 3.12 + CUDA 13.0 (see env_colab_g4.txt for historical runtime snapshot).
+# Install PyTorch CUDA wheel first, e.g.:
+#   pip install torch==2.14.1 --index-url https://download.pytorch.org/whl/cu130
+numpy==2.4.6
+pandas==2.3.3
+scipy==1.17.1
+scikit-learn==1.8.0
+rdkit==2026.3.3
+lightgbm==4.6.0
+xgboost==3.3.0
+matplotlib==3.10.0
+seaborn==0.13.2
+pillow==11.3.0
+torch-geometric

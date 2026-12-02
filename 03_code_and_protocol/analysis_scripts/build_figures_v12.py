@@ -67,11 +67,17 @@ def apply_theme() -> None:
 
 
 def save_pub(fig: plt.Figure, name: str) -> None:
-    fig.savefig(FIG_DIR / f"{name}.png", dpi=600, bbox_inches="tight", facecolor="white")
+    png_path = FIG_DIR / f"{name}.png"
+    fig.savefig(png_path, dpi=600, bbox_inches="tight", facecolor="white")
     fig.savefig(FIG_DIR / f"{name}.pdf", bbox_inches="tight", facecolor="white")
     fig.savefig(FIG_DIR / f"{name}.svg", bbox_inches="tight", facecolor="white")
+    # Also export 500 DPI RGB TIFF (LZW compressed) meeting Elsevier >=500 DPI combination-art guidance
+    from PIL import Image
+    with Image.open(png_path) as im:
+        rgb = im.convert("RGB")
+        rgb.save(FIG_DIR / f"{name}_500dpi.tif", format="TIFF", compression="tiff_lzw", dpi=(500, 500))
     plt.close(fig)
-    print(f"Wrote {name}", flush=True)
+    print(f"Wrote {name} (+ 500 DPI TIFF)", flush=True)
 
 
 def build_fig1(opt: dict, v2: dict) -> None:
@@ -79,13 +85,7 @@ def build_fig1(opt: dict, v2: dict) -> None:
     arms = opt["cluster_inference"]["arm_summaries"]
     contr = opt["cluster_inference"]["contrasts_vs_G0c"]
 
-    # Add z-target parity Nearest-Analog (strictly matched scale!)
-    na_z = v2["z_analog_and_tabular12"]["nearest_analog_z_parity"]["P3"]
-    na_mean = float(na_z["mean_rho_z"])
-    na_se = float(na_z["sd_rho_z"]) / np.sqrt(float(na_z["n_partitions"]))
-    na_lo = na_mean - 1.96 * na_se
-    na_hi = na_mean + 1.96 * na_se
-
+    C_LOWTREE = "#B45309"  # warm amber-brown for matched low-dim trees (12 / 56 feats)
     spec = [
         ("Tab-12-SplineGAM-Ridge", "Tab-12 Spline GAM", "Tabular / Rule", C_TEAL),
         ("A1", "A1 (4-GIN, Attn off)", "Neural (Graph/MLP)", C_BLUE),
@@ -95,17 +95,20 @@ def build_fig1(opt: dict, v2: dict) -> None:
         ("A4", "A4 (Flat ECFP4 + Tab MLP)", "Neural (Graph/MLP)", C_BLUE),
         ("Chem-Desc44-Tab12-Ridge", "Chem-Desc44 + Tab12 Ridge", "Low-Dim Chem Linear", C_PURP),
         ("G0c", "G0c (Ref. 4-GIN + Attn)", "Reference GNN", C_VERM),
-        ("B5", "B5 (3-GIN + MLP mixer)", "Neural (Graph/MLP)", C_BLUE),
+        ("B5", "B5 (4×3-layer GIN + MLP mixer)", "Neural (Graph/MLP)", C_BLUE),
         ("A2", "A2 (Shared GIN encoder)", "Neural (Graph/MLP)", C_BLUE),
         ("NSE", "NSE (No study embedding)", "Neural (Graph/MLP)", C_BLUE),
         ("C1", "C1 (Lipid-ID one-hot MLP)", "Neural (Graph/MLP)", C_BLUE),
         ("Tab-12-ElasticNet", "Tab-12 ElasticNet", "Tabular / Rule", C_TEAL),
         ("A3", "A3 (4-ECFP4 + Attn)", "Neural (Graph/MLP)", C_BLUE),
-        ("C2", "C2 (Tabular-only MLP)", "Tabular / Rule", C_TEAL),
+        ("C2", "C2 (Tab-12 + Study Emb. MLP)", "Tabular / Rule", C_TEAL),
         ("Tab-12-Ridge", "Tab-12 Ridge (nested CV)", "Tabular / Rule", C_TEAL),
+        ("Tab12-RF-nst", "Tab12-RF-nst (12 feats)", "Low-Dim Tree", C_LOWTREE),
         ("T1-XGB-nst", "T1-XGB-nst (4,152 feats)", "High-Dim Tree", C_ORANGE),
         ("Tab-RatioOnly-Ridge", "Ratio-Only Ridge (4 feats)", "Tabular / Rule", C_TEAL),
+        ("Tab12-XGB-nst", "Tab12-XGB-nst (12 feats)", "Low-Dim Tree", C_LOWTREE),
         ("Rule-NegPEG", "Rule: -PEG mol% (0 params)", "Zero-Train Rule", "#166534"),
+        ("Desc44-Tab12-LGB-nst", "Desc44+Tab12-LGB-nst (56)", "Low-Dim Tree", C_LOWTREE),
         ("T1-LGB-nst", "T1-LGB-nst (4,152 feats)", "High-Dim Tree", C_ORANGE),
         ("T1-RF-nst", "T1-RF-nst (4,152 feats)", "High-Dim Tree", C_ORANGE),
         ("T1-LGB-def", "T1-LGB-def (4,152 feats)", "High-Dim Tree", C_ORANGE),
@@ -113,26 +116,25 @@ def build_fig1(opt: dict, v2: dict) -> None:
         ("Tab-MissingOnly-Ridge", "Missingness-Only Ridge (4)", "Tabular / Rule", C_GREY),
         ("Tab-ProcessOnly-Ridge", "Process-Only Ridge (4)", "Tabular / Rule", C_GREY),
     ]
+    # Sort dynamically by exact mean_rho_36 descending so ordering always matches the verified ledger
+    spec.sort(key=lambda s: arms[s[0]]["mean_rho_36"], reverse=True)
 
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11.2, 6.4), gridspec_kw={"width_ratios": [1.35, 1.0], "wspace": 0.42})
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11.4, 7.1), gridspec_kw={"width_ratios": [1.35, 1.0], "wspace": 0.44})
 
     y_pos = np.arange(len(spec))[::-1]
     for y, (key, label, grp, col) in zip(y_pos, spec):
-        if key == "Nearest-Analog-z":
-            m, lo, hi = na_mean, na_lo, na_hi
-        else:
-            r = arms[key]
-            m, lo, hi = r["mean_rho_36"], r["L1_cluster_ci95"][0], r["L1_cluster_ci95"][1]
+        r = arms[key]
+        m, lo, hi = r["mean_rho_36"], r["L1_cluster_ci95"][0], r["L1_cluster_ci95"][1]
         ax1.errorbar(m, y, xerr=[[m - lo], [hi - m]], fmt="o", color=col, ecolor=col,
-                     elinewidth=1.3, capsize=2.3, markersize=4.8 if key != "G0c" else 6.0,
+                     elinewidth=1.3, capsize=2.2, markersize=4.6 if key != "G0c" else 5.8,
                      markeredgecolor="white" if key != "G0c" else C_INK, markeredgewidth=0.6)
-        ax1.text(hi + 0.012, y, f"{m:+.3f}", va="center", ha="left", fontsize=6.6,
-                 fontweight="bold" if key in ("G0c", "Tab-12-SplineGAM-Ridge", "Rule-NegPEG", "Chem-Desc44-Tab12-Ridge") else "normal")
+        ax1.text(hi + 0.012, y, f"{m:+.3f}", va="center", ha="left", fontsize=6.5,
+                 fontweight="bold" if key in ("G0c", "Tab-12-SplineGAM-Ridge", "Rule-NegPEG", "Chem-Desc44-Tab12-Ridge", "Tab12-RF-nst") else "normal")
 
     ax1.axvline(0.0, color="#666666", lw=0.8, ls="--")
     ax1.axvline(arms["G0c"]["mean_rho_36"], color=C_VERM, lw=0.8, ls=":", alpha=0.75)
     ax1.set_yticks(y_pos)
-    ax1.set_yticklabels([s[1] for s in spec], fontsize=7.0)
+    ax1.set_yticklabels([s[1] for s in spec], fontsize=6.8)
     ax1.set_xlabel("Unseen-Publication (P3) Equal-Weight Mean Spearman ρ (95% L1-Cluster CI)")
     ax1.set_title("(a) P3 Performance Across All Model Classes (Matched z-Target Scale)", loc="left")
     ax1.set_xlim(-0.14, 0.53)
@@ -141,20 +143,23 @@ def build_fig1(opt: dict, v2: dict) -> None:
 
     # Panel b: Key paired contrasts (G0c minus comparator) with unified L1-cluster CI & p_boot
     c_spec = [
-        ("Tab-12-SplineGAM-Ridge", "G0c − Tab-12 Spline GAM"),
         ("A1", "G0c − A1 (Attn off)"),
+        ("Tab-12-SplineGAM-Ridge", "G0c − Tab-12 Spline GAM"),
         ("Chem-Desc44-Tab12-Ridge", "G0c − Chem-Desc44 Ridge"),
         ("A2", "G0c − A2 (Shared GIN)"),
         ("NSE", "G0c − NSE (No study emb.)"),
         ("C1", "G0c − C1 (Lipid-ID MLP)"),
         ("A3", "G0c − A3 (4-ECFP4+Attn)"),
-        ("C2", "G0c − C2 (Tabular MLP)"),
+        ("C2", "G0c − C2 (Tab-12 + Study Emb.)"),
         ("Tab-12-Ridge", "G0c − Tab-12 Ridge"),
-        ("T1-XGB-nst", "G0c − T1-XGB-nst"),
+        ("Tab12-RF-nst", "G0c − Tab12-RF-nst (12)"),
+        ("T1-XGB-nst", "G0c − T1-XGB-nst (4,152)"),
         ("Tab-RatioOnly-Ridge", "G0c − Ratio-Only Ridge"),
         ("Rule-NegPEG", "G0c − Rule (-PEG mol%)"),
-        ("T1-RF-nst", "G0c − T1-RF-nst"),
-        ("T1-LGB-def", "G0c − T1-LGB-def"),
+        ("T1-LGB-nst", "G0c − T1-LGB-nst (4,152)"),
+        ("T1-RF-nst", "G0c − T1-RF-nst (4,152)"),
+        ("T1-LGB-def", "G0c − T1-LGB-def (4,152)"),
+        ("Nearest-Analog-z", "G0c − Nearest-Analog (z)"),
         ("S_NORATIO", "G0c − S_NORATIO"),
         ("S_STRICT", "G0c − S_STRICT"),
     ]
@@ -174,8 +179,8 @@ def build_fig1(opt: dict, v2: dict) -> None:
     ax2.axvspan(-0.05, 0.05, color="#E2E8F0", alpha=0.45, zorder=0, label="±0.05 precision reference")
     ax2.set_yticks(yc)
     ax2.set_yticklabels([s[1] for s in c_spec], fontsize=7.0)
-    ax2.set_xlabel("Paired Δρ (G0c − Comparator; 95% L1-Cluster CI)")
-    ax2.set_title("(b) Paired Contrasts Under Unified L1-Cluster Bootstrap", loc="left")
+    ax2.set_xlabel("Paired Δρ (G0c − Comparator; 95% L1-Cluster CI, unadjusted)")
+    ax2.set_title("(b) Exploratory Paired Contrasts (Frozen Holm A1 p=0.475)", loc="left")
     ax2.set_xlim(-0.22, 0.45)
     ax2.grid(axis="x", alpha=0.4)
     sns.despine(ax=ax2)
@@ -218,30 +223,37 @@ def build_fig2(opt: dict) -> None:
     ax1.axhline(0.0, color="#888888", lw=0.7, ls="--")
     ax1.set_xticks(x)
     ax1.set_xticklabels(["P1\nRandom", "P2a\nNew 4-Lipid", "P2b\nNew Ion.", "P3\nUnseen Pub.\n(Pooled)"])
-    ax1.set_ylabel("Pooled Spearman ρ (z-target)")
-    ax1.set_title("(a) Like-for-Like Pooled Generalization Ladder", loc="left")
+    ax1.set_ylabel("Spearman ρ (Partition Mean P1–P2b; Pooled P3)")
+    ax1.set_title("(a) Generalization Across Split Protocols", loc="left")
     ax1.set_ylim(0.0, 0.45)
     ax1.legend(frameon=False, loc="lower left", fontsize=6.3)
     ax1.grid(axis="y", alpha=0.4)
     sns.despine(ax=ax1)
 
-    # Panel b: Complete NSE study-embedding ablation across all 4 protocols
-    xp = np.arange(4)
+    # Panel b: Complete NSE study-embedding ablation across all 4 protocols (pooled P1-P3 + separated P3 fold mean)
+    xp = np.arange(5)
     w = 0.34
-    g_vals = [nse[p]["G0c"] for p in protos]
-    n_vals = [nse[p]["NSE"] for p in protos]
+    g_vals = [nse["P1"]["G0c"], nse["P2a"]["G0c"], nse["P2b"]["G0c"], lad["P3"]["G0c"]["pooled_rho"], nse["P3"]["G0c"]]
+    n_vals = [nse["P1"]["NSE"], nse["P2a"]["NSE"], nse["P2b"]["NSE"], lad["P3"]["NSE"]["pooled_rho"], nse["P3"]["NSE"]]
+    d_vals = [
+        nse["P1"]["diff_G0c_minus_NSE"],
+        nse["P2a"]["diff_G0c_minus_NSE"],
+        nse["P2b"]["diff_G0c_minus_NSE"],
+        lad["P3"]["G0c"]["pooled_rho"] - lad["P3"]["NSE"]["pooled_rho"],
+        nse["P3"]["diff_G0c_minus_NSE"],
+    ]
     ax2.bar(xp - w / 2, g_vals, width=w, color=C_VERM, label="G0c (with study emb.)")
     ax2.bar(xp + w / 2, n_vals, width=w, color=C_PURP, label="NSE (no study emb.)")
-    for i, p in enumerate(protos):
-        d = nse[p]["diff_G0c_minus_NSE"]
+    for i, d in enumerate(d_vals):
         top = max(g_vals[i], n_vals[i])
-        ax2.text(i, top + 0.015, f"Δ={d:+.3f}", ha="center", va="bottom", fontsize=6.5, fontweight="bold")
+        ax2.text(i, top + 0.013, f"Δ={d:+.3f}", ha="center", va="bottom", fontsize=5.9, fontweight="bold")
+    ax2.axvline(3.5, color="#666666", lw=0.85, ls="--", alpha=0.8, zorder=1)
     ax2.set_xticks(xp)
-    ax2.set_xticklabels(["P1", "P2a", "P2b", "P3\n(Fold Mean)"])
+    ax2.set_xticklabels(["P1", "P2a", "P2b", "P3\n(Pooled)", "P3\n(Fold Mean)"], fontsize=6.8)
     ax2.set_ylabel("Spearman ρ (z-target)")
     ax2.set_title("(b) Study-Embedding Ablation (G0c vs. NSE)", loc="left")
-    ax2.set_ylim(0.0, 0.40)
-    ax2.legend(frameon=False, loc="upper right", fontsize=6.4)
+    ax2.set_ylim(0.0, 0.43)
+    ax2.legend(frameon=True, facecolor="white", framealpha=0.95, edgecolor="none", loc="upper right", fontsize=6.0)
     ax2.grid(axis="y", alpha=0.4)
     sns.despine(ax=ax2)
 
@@ -249,9 +261,10 @@ def build_fig2(opt: dict) -> None:
     ks = [r["k_train_studies"] for r in lc]
     r12 = [r["Tab12_Ridge_mean_rho"] for r in lc]
     rr = [r["TabRatio_Ridge_mean_rho"] for r in lc]
-    ax3.plot(ks, r12, "-o", color=C_TEAL, lw=1.7, markersize=5.0, label="Tab-12 Ridge (12 feats)")
-    ax3.plot(ks, rr, "--s", color=C_BLUE, lw=1.4, markersize=4.5, label="Ratio-Only Ridge (4 feats)")
-    ax3.axhline(opt["cluster_inference"]["arm_summaries"]["G0c"]["mean_rho_36"], color=C_VERM, ls=":", lw=1.0, label="G0c (full train, +0.273)")
+    ax3.plot(ks, r12, "-o", color=C_TEAL, lw=1.7, markersize=5.0, label="Tab-12 Ridge (fixed α=10)")
+    ax3.plot(ks, rr, "--s", color=C_BLUE, lw=1.4, markersize=4.5, label="Ratio-Only Ridge (fixed α=10)")
+    g0c_m = opt["cluster_inference"]["arm_summaries"]["G0c"]["mean_rho_36"]
+    ax3.axhline(g0c_m, color=C_VERM, ls=":", lw=1.0, label=f"G0c (full train, {g0c_m:+.3f})")
     ax3.set_xlabel("Number of Training Publications (k)")
     ax3.set_ylabel("P3 Mean Fold Spearman ρ")
     ax3.set_title("(c) Training-Publication Learning Curve", loc="left")
@@ -272,9 +285,10 @@ def build_fig3(opt: dict) -> None:
 
     fig, (ax1, ax2, ax3) = plt.subplots(1, 3, figsize=(11.8, 3.8), gridspec_kw={"wspace": 0.33})
 
-    # Panel a: Robust Raw-Size Pooled MAE (nm) vs constant geometric training mean
+    # Panel a: Robust Raw-Size Pooled MAE (nm) across all 6 raw arms vs geometric train-mean baseline
     raw_arms = [
         ("GR", "GR (4-GIN raw)", C_VERM),
+        ("TR-RF-def", "TR-RF-def", "#B45309"),
         ("TR-RF-nst", "TR-RF-nst", C_ORANGE),
         ("TR-LGB-def", "TR-LGB-def", C_SKY),
         ("TR-LGB-nst", "TR-LGB-nst", C_BLUE),
@@ -285,16 +299,16 @@ def build_fig3(opt: dict) -> None:
     for y, (k, lbl, col) in zip(ya, raw_arms):
         m = raw[k]["pooled_nm_mae"]
         lo, hi = raw[k]["pooled_nm_mae_L1_ci95"]
-        ax1.errorbar(m, y, xerr=[[m - lo], [hi - m]], fmt="o", color=col, ecolor=col, elinewidth=1.4, capsize=2.5, markersize=5.5)
-        ax1.text(hi + 0.8, y, f"{m:.1f} nm", va="center", ha="left", fontsize=6.8)
-    ax1.axvline(base_mae, color=C_INK, lw=1.1, ls="--", label=f"Constant train mean ({base_mae:.1f} nm)")
+        ax1.errorbar(m, y, xerr=[[m - lo], [hi - m]], fmt="o", color=col, ecolor=col, elinewidth=1.4, capsize=2.5, markersize=5.2)
+        ax1.text(hi + 0.8, y, f"{m:.1f} nm", va="center", ha="left", fontsize=6.6)
+    ax1.axvline(base_mae, color=C_INK, lw=1.1, ls="--", label=f"Geom. train-mean baseline\n(MAE = {base_mae:.1f} nm)")
     ax1.set_yticks(ya)
     ax1.set_yticklabels([r[1] for r in raw_arms])
     ax1.set_xlabel("Pooled P3 MAE (nm; 95% L1-Cluster CI)")
-    ax1.set_title("(a) Zero-Shot Raw Size Fails vs. Constant Mean", loc="left")
-    ax1.set_xlim(25, 74)
-    ax1.set_ylim(-0.6, 4.75)
-    ax1.legend(frameon=False, loc="upper right", fontsize=6.4)
+    ax1.set_title("(a) Zero-Shot Raw Size MAE vs. Constant Baseline", loc="left")
+    ax1.set_xlim(25, 76)
+    ax1.set_ylim(-0.6, 5.75)
+    ax1.legend(frameon=False, loc="upper right", fontsize=6.0)
     ax1.grid(axis="x", alpha=0.4)
     sns.despine(ax=ax1)
 
@@ -323,13 +337,15 @@ def build_fig3(opt: dict) -> None:
 
     # Panel c: Decision-analytic Top-1 hit rate (smallest) + target-window (60-100 nm) contrast
     r_arms = [
+        ("Chem-Desc44-Tab12-Ridge", "Desc44+Tab12", C_PURP),
         ("Tab-12-SplineGAM-Ridge", "Tab-12 GAM", C_TEAL),
-        ("Tab-12-Ridge", "Tab-12 Ridge", C_SKY),
         ("A1", "A1 (Attn off)", C_BLUE),
         ("Rule-NegPEG", "-PEG mol%", "#166534"),
         ("G0c", "G0c (4-GIN)", C_VERM),
+        ("Tab-12-Ridge", "Tab-12 Ridge", C_SKY),
         ("T1-XGB-nst", "T1-XGB-nst", C_ORANGE),
     ]
+    r_arms.sort(key=lambda x: rk[x[0]]["top1"]["mean"], reverse=True)
     xr = np.arange(len(r_arms))
     means = [100.0 * rk[a]["top1"]["mean"] for a, _, _ in r_arms]
     los = [100.0 * (rk[a]["top1"]["mean"] - rk[a]["top1"]["L1_ci95"][0]) for a, _, _ in r_arms]
@@ -340,18 +356,22 @@ def build_fig3(opt: dict) -> None:
     ax3.axhline(null_t1, color=C_INK, lw=1.0, ls="--", label=f"Random null ({null_t1:.1f}%)")
     for i, (a, _, _) in enumerate(r_arms):
         enr = rk[a]["enrichment_top1"]
-        ax3.text(i, means[i] + his[i] + 1.2, f"{enr:.1f}×", ha="center", va="bottom", fontsize=6.4, fontweight="bold")
+        ax3.text(i, means[i] + his[i] + 1.2, f"{enr:.1f}×", ha="center", va="bottom", fontsize=6.0, fontweight="bold")
     ax3.set_xticks(xr)
-    ax3.set_xticklabels([lbl for _, lbl, _ in r_arms], rotation=28, ha="right", fontsize=6.6)
+    ax3.set_xticklabels([lbl for _, lbl, _ in r_arms], rotation=28, ha="right", fontsize=6.3)
     ax3.set_ylabel("Within-Study Top-1 Smallest Hit Rate (%)")
     ax3.set_title("(c) Screening Ranking (Smallest) & Enrichment", loc="left")
-    ax3.set_ylim(0, 44)
-    ax3.legend(frameon=False, loc="upper right", fontsize=6.3)
-    # Compact text annotation for 60-100 nm target-window failure
+    ax3.set_ylim(0, 60)
+    ax3.legend(frameon=False, loc="upper right", fontsize=6.0)
+    # Compact text annotation for 60-100 nm target-window screening across all 6 raw arms
     gr_w = 100.0 * win["GR"]["top1_in_window_rate"]
     rnd_w = 100.0 * win["GR"]["random_in_window_rate"]
-    ax3.text(0.03, 0.94, f"60–100 nm window (GR):\n{gr_w:.1f}% vs {rnd_w:.1f}% random (n.s.)",
-             transform=ax3.transAxes, va="top", ha="left", fontsize=6.0,
+    best_a = max(win.keys(), key=lambda a: win[a]["top1_in_window_rate"])
+    best_w = 100.0 * win[best_a]["top1_in_window_rate"]
+    best_bh = win[best_a].get("diff_L1_p_bh6", win[best_a]["diff_L1_p"])
+    ax3.text(0.03, 0.96,
+             f"60–100 nm window (27 studies):\nGR (raw G0c): {gr_w:.1f}% vs {rnd_w:.1f}% rnd (n.s.)\nBest ({best_a}): {best_w:.1f}% (BH-6 p={best_bh:.2f})",
+             transform=ax3.transAxes, va="top", ha="left", fontsize=5.3,
              bbox=dict(boxstyle="round,pad=0.25", fc="#FFF7ED", ec=C_ORANGE, lw=0.7))
     ax3.grid(axis="y", alpha=0.4)
     sns.despine(ax=ax3)
@@ -378,7 +398,7 @@ def build_fig4(opt: dict, v2: dict) -> None:
          mod["harmonized_plain_only"]["arms"]["Tab-12-Ridge"]["mean_rho"], mod["harmonized_plain_only"]["arms"]["Rule-NegPEG"]["mean_rho"]),
         ("Source-verified\n(9 P3 studies)", rat["stratified_verified_vs_unaudited"]["G0c"]["audited_mean_rho"],
          rat["stratified_verified_vs_unaudited"]["Tab-12-Ridge"]["audited_mean_rho"], rat["stratified_verified_vs_unaudited"]["Rule-NegPEG"]["audited_mean_rho"]),
-        ("Excl. 39 est.\n(35 studies)", rat["excluding_39_estimated_rows"]["arms"]["G0c"]["mean_rho"],
+        ("Excl. 39 est.\n(35-fold rescore)", rat["excluding_39_estimated_rows"]["arms"]["G0c"]["mean_rho"],
          rat["excluding_39_estimated_rows"]["arms"]["Tab-12-Ridge"]["mean_rho"], rat["excluding_39_estimated_rows"]["arms"]["Rule-NegPEG"]["mean_rho"]),
     ]
     xs = np.arange(len(strata))
@@ -388,7 +408,7 @@ def build_fig4(opt: dict, v2: dict) -> None:
     ax1.bar(xs + w, [s[3] for s in strata], width=w, color="#166534", label="-PEG mol%")
     ax1.axhline(0.0, color="#666666", lw=0.7, ls="--")
     ax1.set_xticks(xs)
-    ax1.set_xticklabels([s[0] for s in strata], fontsize=6.4, rotation=20, ha="right")
+    ax1.set_xticklabels([s[0] for s in strata], fontsize=5.9, rotation=26, ha="right")
     ax1.set_ylabel("P3 Mean Fold Spearman ρ")
     ax1.set_title("(a) Modality & Source-Verified Ratio Subsets", loc="left")
     ax1.set_ylim(0.0, 0.38)
@@ -396,7 +416,7 @@ def build_fig4(opt: dict, v2: dict) -> None:
     ax1.grid(axis="y", alpha=0.4)
     sns.despine(ax=ax1)
 
-    # Panel b: Study-level role-flip noise sensitivity curve
+    # Panel b: Study-level role-flip noise sensitivity curve (unit-matched study-level audit marker!)
     fc = rat["role_flip_noise_sensitivity"]
     rates = [100 * r["flip_rate"] for r in fc]
     r_m = [r["study_flip_Tab12_Ridge_mean"] for r in fc]
@@ -404,9 +424,13 @@ def build_fig4(opt: dict, v2: dict) -> None:
     p_m = [r["study_flip_RuleNegPEG_mean"] for r in fc]
     ax2.errorbar(rates, r_m, yerr=r_sd, fmt="-o", color=C_TEAL, lw=1.6, capsize=2.5, markersize=4.8, label="Tab-12 Ridge (study flips)")
     ax2.plot(rates, p_m, "--s", color="#166534", lw=1.4, markersize=4.5, label="Rule -PEG% (study flips)")
-    # Mark observed manual audit error rate (1.1% row error; 18.2% study imperfection)
-    obs_err = 100.0 * (1.0 - rat["manual_audit_summary"]["row_accuracy"])
-    ax2.axvline(obs_err, color=C_VERM, lw=1.1, ls=":", label=f"Observed audit error ({obs_err:.1f}% rows)")
+    # Mark unit-matched study-level audit imperfection rate (2/11 = 18.2% of audited studies; row error = 2/177 = 1.1%)
+    obs_study_err = 100.0 * (1.0 - rat["manual_audit_summary"]["study_accuracy"])
+    obs_row_err = 100.0 * (1.0 - rat["manual_audit_summary"]["row_accuracy"])
+    ax2.axvline(obs_study_err, color=C_VERM, lw=1.1, ls=":", label=f"Audited studies w/ conflict ({obs_study_err:.1f}%, 2/11)")
+    ax2.text(0.97, 0.94, f"Row-level discrepancy:\n2/177 ({obs_row_err:.1f}%)",
+             transform=ax2.transAxes, ha="right", va="top", fontsize=5.8, color="#444444",
+             bbox=dict(boxstyle="round,pad=0.22", fc="#F8FAFC", ec="#CBD5E1", lw=0.6))
     ax2.set_xlabel("Simulated Helper↔PEG Role-Flip Rate (% of Heuristic Studies)")
     ax2.set_ylabel("P3 Mean Fold Spearman ρ")
     ax2.set_title("(b) Robustness to Helper↔PEG Misassignment", loc="left")

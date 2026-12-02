@@ -60,30 +60,67 @@ STAGE_ARCHIVES = REPO_ROOT / "04_predictions_and_metrics" / "stage_archives_7716
 RES = Path(os.environ["LNP_RESULTS_DIR"]) if os.environ.get("LNP_RESULTS_DIR") else STAGE_ARCHIVES
 DER111 = REPO_ROOT / "04_predictions_and_metrics"
 EXPOSURE_CSV = REPO_ROOT / "02_splits_and_clusters" / "v2_lab_exposure_v1_1_1.csv"
+LAB_CLUSTERS_CSV = REPO_ROOT / "02_splits_and_clusters" / "STEP7A_LAB_CLUSTERS.csv"
 FOLLOW_ON = REPO_ROOT / "04_predictions_and_metrics"
 EVIDENCE_CSV = REPO_ROOT / "01_data_and_curation" / "manual_ratio_audit" / "EVIDENCE_2026-11-20.csv"
 OUT_DIR = Path(os.environ.get("LNP_ANALYSIS_OUT_DIR", str(REPO_ROOT / "reproduced_v12_outputs")))
 OUT_DIR.mkdir(parents=True, exist_ok=True)
 
 sys.path.insert(0, str(REPO_ROOT / "03_code_and_protocol" / "benchmark_runners"))
-import gnn_runner_v1 as R  # noqa: E402
-import tree_runner_v1 as T  # noqa: E402
 
 NEURAL_ARMS = ["G0c", "A1", "A2", "A3", "C1", "NSE", "A4", "C2", "B1", "B2", "B5", "E1"]
 TREE_P3_ARMS = ["T1-RF-def", "T1-RF-nst", "T1-LGB-def", "T1-LGB-nst", "T1-XGB-def", "T1-XGB-nst"]
 SENS_ARMS = ["S_NORATIO", "S_STRICT", "S_NORANGE", "S_FIRSTNUM",
              "T1-RF-nst-noratio", "T1-RF-nst-strict", "T1-LGB-def-noratio", "T1-LGB-def-strict"]
 RAW_ARMS = ["GR", "TR-RF-def", "TR-RF-nst", "TR-LGB-def", "TR-LGB-nst"]
-TAB_COLS = R.TABULAR_COLS
+TAB_COLS = [
+    "can_ion", "can_help", "can_ster", "can_peg",
+    "Process_FlowRate_clean", "Process_Ratio_AqOrg_clean", "Process_Is_Microfluidic_clean", "Process_pH_clean",
+    "ratio_missing", "Process_FlowRate_missing", "Process_Ratio_AqOrg_missing", "Process_pH_missing",
+]
+TREE_INNER_FOLDS = 4
+TREE_RF_DEFAULT = dict(n_estimators=500, max_depth=None, min_samples_leaf=3, max_features="sqrt")
+TREE_GRID = {
+    "RF": [dict(TREE_RF_DEFAULT, min_samples_leaf=l, max_features=f) for l in (1, 3, 5) for f in ("sqrt", 0.3)],
+    "LGB": [
+        dict(n_estimators=n, learning_rate=lr, num_leaves=nl, min_child_samples=10)
+        for n in (200, 500) for lr in (0.03, 0.1) for nl in (15, 31)
+    ],
+    "XGB": [
+        dict(n_estimators=n, learning_rate=lr, max_depth=md, subsample=0.8, colsample_bytree=0.8)
+        for n in (200, 500) for lr in (0.03, 0.1) for md in (4, 6)
+    ],
+}
 
 
-def safe_spearman(y_true: np.ndarray, y_pred: np.ndarray) -> tuple[float, bool]:
-    """Return (rho_zero_imputed, is_undefined)."""
+def _make_tree(model: str, params: dict, seed: int):
+    if model == "RF":
+        from sklearn.ensemble import RandomForestRegressor
+        return RandomForestRegressor(**params, n_jobs=1, random_state=seed)
+    if model == "LGB":
+        import lightgbm as lgb
+        return lgb.LGBMRegressor(**params, random_state=seed, verbose=-1, n_jobs=1)
+    import xgboost as xgb
+    return xgb.XGBRegressor(**params, tree_method="exact", device="cpu", random_state=seed, verbosity=0, n_jobs=1)
+
+
+def safe_spearman(y_true: np.ndarray, y_pred: np.ndarray, tol: float = 1e-12) -> tuple[float, bool]:
+    """Return (rho_zero_imputed, is_undefined), treating near-constant arrays (ptp <= tol) as constant
+    and quantizing predictions to `tol` so IEEE-754 ULP noise on identical inputs cannot create spurious ranks."""
     y_true = np.asarray(y_true, dtype=float)
     y_pred = np.asarray(y_pred, dtype=float)
-    if len(y_true) < 2 or np.nanstd(y_true) == 0.0 or np.nanstd(y_pred) == 0.0 or not np.all(np.isfinite(y_pred)):
+    if (
+        len(y_true) < 2
+        or not np.all(np.isfinite(y_true))
+        or not np.all(np.isfinite(y_pred))
+        or float(np.ptp(y_true)) <= tol
+        or float(np.ptp(y_pred)) <= tol
+    ):
         return 0.0, True
-    r = float(spearmanr(y_true, y_pred).statistic)
+    y_pred_q = np.round(y_pred / tol) * tol
+    if float(np.ptp(y_pred_q)) == 0.0:
+        return 0.0, True
+    r = float(spearmanr(y_true, y_pred_q).statistic)
     if not np.isfinite(r):
         return 0.0, True
     return r, False
@@ -300,44 +337,63 @@ def prep_tabular_matrix(rows_df: pd.DataFrame, tr_idx: np.ndarray, te_idx: np.nd
     return X_tr, X_te
 
 
-def study_grouped_inner_cv_select(X_tr: np.ndarray, y_tr: np.ndarray, studies_tr: np.ndarray, make_model, grid: list, n_splits: int = 4):
-    """Deterministic study-grouped inner CV selecting hyperparameter maximizing mean inner-fold Spearman rho."""
+def make_inner_study_folds(studies_tr: np.ndarray, n_splits: int = 4) -> np.ndarray:
+    """Deterministic round-robin study-grouped inner fold assignment balanced by study size."""
     uniq = np.array(sorted(set(studies_tr)))
-    # Round-robin by study size for balanced inner folds
     sizes = {s: int(np.sum(studies_tr == s)) for s in uniq}
     ordered = sorted(uniq, key=lambda s: (-sizes[s], s))
     fold_of = {s: i % n_splits for i, s in enumerate(ordered)}
-    f_arr = np.array([fold_of[s] for s in studies_tr])
+    return np.array([fold_of[s] for s in studies_tr])
+
+
+def study_grouped_inner_cv_select_nested(
+    tr_ids: np.ndarray,
+    te_ids: np.ndarray,
+    y_tr: np.ndarray,
+    studies_tr: np.ndarray,
+    prep_fn,
+    make_model,
+    grid: list,
+    n_splits: int = 4,
+):
+    """Fully nested study-grouped inner CV: all preprocessing (imputation, scaling, splines, PCA)
+    is fit strictly inside each inner training split before transforming its inner validation split."""
+    f_arr = make_inner_study_folds(studies_tr, n_splits=n_splits)
+    # Precompute leak-free inner (X_in_tr, y_in_tr, X_in_va, y_in_va, va_studies) once per split
+    inner_splits = []
+    for f in range(n_splits):
+        va_m = f_arr == f
+        tr_m = ~va_m
+        X_in_tr, X_in_va = prep_fn(tr_ids[tr_m], tr_ids[va_m])
+        inner_splits.append((X_in_tr, y_tr[tr_m], X_in_va, y_tr[va_m], studies_tr[va_m]))
 
     best_cfg, best_score = grid[0], -1e9
     for cfg in grid:
         scores = []
-        for f in range(n_splits):
-            va_m = f_arr == f
-            tr_m = ~va_m
+        for X_in_tr, y_in_tr, X_in_va, y_in_va, va_studies in inner_splits:
             m = make_model(cfg)
-            m.fit(X_tr[tr_m], y_tr[tr_m])
-            pred = m.predict(X_tr[va_m])
-            # Evaluate average within-study rho across validation studies with >= 3 rows
-            va_studies = studies_tr[va_m]
+            m.fit(X_in_tr, y_in_tr)
+            pred = m.predict(X_in_va)
             s_rhos = []
             for s in sorted(set(va_studies)):
                 sm = va_studies == s
                 if np.sum(sm) >= 3:
-                    r, _ = safe_spearman(y_tr[va_m][sm], pred[sm])
+                    r, _ = safe_spearman(y_in_va[sm], pred[sm])
                     s_rhos.append(r)
-            scores.append(float(np.mean(s_rhos)) if s_rhos else safe_spearman(y_tr[va_m], pred)[0])
+            scores.append(float(np.mean(s_rhos)) if s_rhos else safe_spearman(y_in_va, pred)[0])
         sc = float(np.mean(scores))
         if sc > best_score:
             best_score = sc
             best_cfg = cfg
+
+    X_out_tr, X_out_te = prep_fn(tr_ids, te_ids)
     final = make_model(best_cfg)
-    final.fit(X_tr, y_tr)
-    return final, best_cfg
+    final.fit(X_out_tr, y_tr)
+    return final, best_cfg, final.predict(X_out_te)
 
 
 def build_p3_targets_and_splits(rows_df: pd.DataFrame, parts_df: pd.DataFrame, fold_sum_df: pd.DataFrame) -> list[dict]:
-    """Reconstruct exact P3 fold indices and z-standardized targets matching gnn_runner_v1."""
+    """Reconstruct exact P3 fold indices and z-standardized targets matching gnn_runner_v1 (ddof=1)."""
     p3 = parts_df[parts_df["protocol"] == "P3"]
     fidx_map = dict(zip(fold_sum_df["study"].astype(str), fold_sum_df["fold_idx"].astype(int)))
     folds = []
@@ -346,10 +402,12 @@ def build_p3_targets_and_splits(rows_df: pd.DataFrame, parts_df: pd.DataFrame, f
         tr_ids = sub[sub["role"] == "train"]["row_id"].to_numpy(dtype=int)
         va_ids = sub[sub["role"] == "val"]["row_id"].to_numpy(dtype=int)
         te_ids = sub[sub["role"] == "test"]["row_id"].to_numpy(dtype=int)
-        # In gnn_runner_v1, P3 z_clean standardizes within each study over retained rows (train+val+test)
+        # Match gnn_runner_v1._within_study_z exactly: sample SD (ddof=1) over retained rows (train+val+test)
         retained = np.concatenate([tr_ids, va_ids, te_ids])
         ret_df = rows_df.loc[retained, ["study", "size_nm_clean"]]
-        stats = ret_df.groupby("study")["size_nm_clean"].agg(["mean", lambda s: float(s.std(ddof=0))])
+        stats = ret_df.groupby("study")["size_nm_clean"].agg(
+            ["mean", lambda s: float(s.std(ddof=1)) if len(s) > 1 else float("nan")]
+        )
         stats.columns = ["mu", "sd"]
         # Map z-target
         def get_z(ids):
@@ -357,7 +415,7 @@ def build_p3_targets_and_splits(rows_df: pd.DataFrame, parts_df: pd.DataFrame, f
             sz = rows_df.loc[ids, "size_nm_clean"].to_numpy(dtype=float)
             mu = stats.loc[st, "mu"].to_numpy(dtype=float)
             sd = stats.loc[st, "sd"].to_numpy(dtype=float)
-            return np.where(sd > 1e-12, (sz - mu) / sd, 0.0)
+            return np.where(np.isfinite(sd) & (sd > 0.0), (sz - mu) / sd, 0.0)
 
         folds.append({
             "partition": str(part),
@@ -375,7 +433,7 @@ def build_p3_targets_and_splits(rows_df: pd.DataFrame, parts_df: pd.DataFrame, f
     return folds
 
 
-def run_tabular_and_lowdim_baselines(rows_df: pd.DataFrame, folds: list[dict], tree_data: T.TreeData) -> dict:
+def run_tabular_and_lowdim_baselines(rows_df: pd.DataFrame, folds: list[dict], tree_data) -> dict:
     """Section 1: Single-variable rules, ablated Ridge/ElasticNet/Interactions/GAM, low-dim chem Ridge, learning curve, Fold 13 dedup."""
     ecfp4096 = tree_data.X4_static[:, :4096].astype(float)
     desc44 = tree_data.X4_static[:, 4096:].astype(float)
@@ -414,7 +472,7 @@ def run_tabular_and_lowdim_baselines(rows_df: pd.DataFrame, folds: list[dict], t
         record("Rule-PosSter", f, X12_te[:, TAB_COLS.index("can_ster")])
         record("Rule-NegFRR", f, -X12_te[:, TAB_COLS.index("Process_Ratio_AqOrg_clean")])
 
-        # 1b. Ablated tabular models (nested study-grouped inner CV)
+        # 1b. Ablated tabular models (fully nested study-grouped inner CV; zero inner preprocessing leakage)
         for name, cols in [
             ("Tab-RatioOnly-Ridge", ratio_cols),
             ("Tab-ProcessOnly-Ridge", proc_cols),
@@ -422,59 +480,104 @@ def run_tabular_and_lowdim_baselines(rows_df: pd.DataFrame, folds: list[dict], t
             ("Tab-RatioProc-Ridge", ratio_cols + proc_cols),
             ("Tab-12-Ridge", TAB_COLS),
         ]:
-            X_tr, X_te = prep_tabular_matrix(rows_df, tr, te, cols)
-            m, _ = study_grouped_inner_cv_select(X_tr, y_tr, st_tr, lambda a: Ridge(alpha=a), alphas)
-            record(name, f, m.predict(X_te))
+            _, _, pred = study_grouped_inner_cv_select_nested(
+                tr, te, y_tr, st_tr,
+                lambda i_tr, i_te, c=cols: prep_tabular_matrix(rows_df, i_tr, i_te, c),
+                lambda a: Ridge(alpha=a),
+                alphas,
+            )
+            record(name, f, pred)
 
         # Fixed alpha=10 check matching earlier diagnostic
         m_fix = Ridge(alpha=10.0).fit(X12_tr, y_tr)
         record("Tab-12-Ridge-Fixed10", f, m_fix.predict(X12_te))
 
-        # ElasticNet on 12 features
-        m_en, _ = study_grouped_inner_cv_select(
-            X12_tr, y_tr, st_tr, lambda cfg: ElasticNet(alpha=cfg[0], l1_ratio=cfg[1], max_iter=5000), enet_grid
+        # ElasticNet on 12 features (fully nested)
+        _, _, pred_en = study_grouped_inner_cv_select_nested(
+            tr, te, y_tr, st_tr,
+            lambda i_tr, i_te: prep_tabular_matrix(rows_df, i_tr, i_te, TAB_COLS),
+            lambda cfg: ElasticNet(alpha=cfg[0], l1_ratio=cfg[1], max_iter=5000),
+            enet_grid,
         )
-        record("Tab-12-ElasticNet", f, m_en.predict(X12_te))
+        record("Tab-12-ElasticNet", f, pred_en)
 
-        # Ratio x Process interaction terms (12 + 4x4 = 28 features)
-        inter_tr = np.hstack([X12_tr] + [X12_tr[:, i:i+1] * X12_tr[:, 4:8] for i in range(4)])
-        inter_te = np.hstack([X12_te] + [X12_te[:, i:i+1] * X12_te[:, 4:8] for i in range(4)])
-        m_int, _ = study_grouped_inner_cv_select(inter_tr, y_tr, st_tr, lambda a: Ridge(alpha=a), alphas)
-        record("Tab-12-Interactions-Ridge", f, m_int.predict(inter_te))
+        # Ratio x Process interaction terms (12 + 4x4 = 28 features, fully nested)
+        def prep_interactions(i_tr, i_te):
+            a_tr, a_te = prep_tabular_matrix(rows_df, i_tr, i_te, TAB_COLS)
+            return (
+                np.hstack([a_tr] + [a_tr[:, i:i+1] * a_tr[:, 4:8] for i in range(4)]),
+                np.hstack([a_te] + [a_te[:, i:i+1] * a_te[:, 4:8] for i in range(4)]),
+            )
 
-        # Generalized Additive Model (SplineGAM: degree-2 B-splines on 7 continuous cols + 5 binary cols)
+        _, _, pred_int = study_grouped_inner_cv_select_nested(
+            tr, te, y_tr, st_tr, prep_interactions, lambda a: Ridge(alpha=a), alphas
+        )
+        record("Tab-12-Interactions-Ridge", f, pred_int)
+
+        # Generalized Additive Model (SplineGAM: degree-2 B-splines on 7 continuous cols + 5 binary cols, fully nested)
         cont_idx = [0, 1, 2, 3, 4, 5, 7]
         bin_idx = [6, 8, 9, 10, 11]
-        sp = SplineTransformer(n_knots=4, degree=2, include_bias=False)
-        gam_tr = np.hstack([sp.fit_transform(X12_tr[:, cont_idx]), X12_tr[:, bin_idx]])
-        gam_te = np.hstack([sp.transform(X12_te[:, cont_idx]), X12_te[:, bin_idx]])
-        m_gam, _ = study_grouped_inner_cv_select(gam_tr, y_tr, st_tr, lambda a: Ridge(alpha=a), alphas)
-        record("Tab-12-SplineGAM-Ridge", f, m_gam.predict(gam_te))
 
-        # 1c. Low-dimensional regularized chemical baselines (evaluating high-dim fingerprint dilution)
-        sc_d = StandardScaler()
-        d_tr = np.clip(sc_d.fit_transform(desc44[tr]), -5.0, 5.0)
-        d_te = np.clip(sc_d.transform(desc44[te]), -5.0, 5.0)
-        cd_tr = np.hstack([X12_tr, d_tr])
-        cd_te = np.hstack([X12_te, d_te])
-        m_cd, _ = study_grouped_inner_cv_select(cd_tr, y_tr, st_tr, lambda a: Ridge(alpha=a), [1.0, 10.0, 100.0, 1000.0, 5000.0])
-        record("Chem-Desc44-Tab12-Ridge", f, m_cd.predict(cd_te))
+        def prep_gam(i_tr, i_te):
+            a_tr, a_te = prep_tabular_matrix(rows_df, i_tr, i_te, TAB_COLS)
+            sp = SplineTransformer(n_knots=4, degree=2, include_bias=False)
+            return (
+                np.hstack([sp.fit_transform(a_tr[:, cont_idx]), a_tr[:, bin_idx]]),
+                np.hstack([sp.transform(a_te[:, cont_idx]), a_te[:, bin_idx]]),
+            )
 
-        pca = PCA(n_components=32, random_state=42)
-        fp_tr = pca.fit_transform(ecfp4096[tr])
-        fp_te = pca.transform(ecfp4096[te])
-        sc_fp = StandardScaler()
-        fp_tr = np.clip(sc_fp.fit_transform(fp_tr), -5.0, 5.0)
-        fp_te = np.clip(sc_fp.transform(fp_te), -5.0, 5.0)
-        cp_tr = np.hstack([X12_tr, d_tr, fp_tr])
-        cp_te = np.hstack([X12_te, d_te, fp_te])
-        m_cp, _ = study_grouped_inner_cv_select(cp_tr, y_tr, st_tr, lambda a: Ridge(alpha=a), [1.0, 10.0, 100.0, 1000.0, 5000.0])
-        record("Chem-PCA32-Desc44-Tab12-Ridge", f, m_cp.predict(cp_te))
+        _, _, pred_gam = study_grouped_inner_cv_select_nested(
+            tr, te, y_tr, st_tr, prep_gam, lambda a: Ridge(alpha=a), alphas
+        )
+        record("Tab-12-SplineGAM-Ridge", f, pred_gam)
 
-        # 1d. Raw-size Tab-12-Ridge (log10 nm) for raw-size comparison
+        # 1c. Low-dimensional regularized chemical baselines (fully nested + deterministic full SVD for PCA)
+        def prep_desc44(i_tr, i_te):
+            a_tr, a_te = prep_tabular_matrix(rows_df, i_tr, i_te, TAB_COLS)
+            sc_d = StandardScaler()
+            d_tr = np.clip(sc_d.fit_transform(desc44[i_tr]), -5.0, 5.0)
+            d_te = np.clip(sc_d.transform(desc44[i_te]), -5.0, 5.0)
+            return np.hstack([a_tr, d_tr]), np.hstack([a_te, d_te])
+
+        _, _, pred_cd = study_grouped_inner_cv_select_nested(
+            tr, te, y_tr, st_tr, prep_desc44, lambda a: Ridge(alpha=a), [1.0, 10.0, 100.0, 1000.0, 5000.0]
+        )
+        record("Chem-Desc44-Tab12-Ridge", f, pred_cd)
+
+        def prep_pca32(i_tr, i_te):
+            a_tr, a_te = prep_tabular_matrix(rows_df, i_tr, i_te, TAB_COLS)
+            sc_d = StandardScaler()
+            d_tr = np.clip(sc_d.fit_transform(desc44[i_tr]), -5.0, 5.0)
+            d_te = np.clip(sc_d.transform(desc44[i_te]), -5.0, 5.0)
+            pca = PCA(n_components=32, svd_solver="full")
+            fp_tr = pca.fit_transform(ecfp4096[i_tr])
+            fp_te = pca.transform(ecfp4096[i_te])
+            sc_fp = StandardScaler()
+            fp_tr = np.clip(sc_fp.fit_transform(fp_tr), -5.0, 5.0)
+            fp_te = np.clip(sc_fp.transform(fp_te), -5.0, 5.0)
+            return np.hstack([a_tr, d_tr, fp_tr]), np.hstack([a_te, d_te, fp_te])
+
+        _, _, pred_cp = study_grouped_inner_cv_select_nested(
+            tr, te, y_tr, st_tr, prep_pca32, lambda a: Ridge(alpha=a), [1.0, 10.0, 100.0, 1000.0, 5000.0]
+        )
+        record("Chem-PCA32-Desc44-Tab12-Ridge", f, pred_cp)
+
+        # 1d. Raw-size Tab-12-Ridge (log10 nm, fully nested) for raw-size comparison
         y_tr_log = f["y_tr_log"]
-        m_raw, _ = study_grouped_inner_cv_select(X12_tr, y_tr_log, st_tr, lambda a: Ridge(alpha=a), alphas)
-        record("Tab-12-Ridge-Raw", f, m_raw.predict(X12_te), is_raw=True)
+        _, _, pred_raw = study_grouped_inner_cv_select_nested(
+            tr, te, y_tr_log, st_tr,
+            lambda i_tr, i_te: prep_tabular_matrix(rows_df, i_tr, i_te, TAB_COLS),
+            lambda a: Ridge(alpha=a),
+            alphas,
+        )
+        record("Tab-12-Ridge-Raw", f, pred_raw, is_raw=True)
+
+    # 1d-ii. Exact z-target parity Nearest-Analog Retrieval (2,048-bit ECFP4 + ratios + process)
+    _run_nearest_analog_z_p3(rows_df, folds, record)
+
+    # 1d-iii. Matched low-dimensional nested tree ensembles (12-feature tabular & 56-feature Desc44+Tab12)
+    # Uses exact 5 seeds, exact tree_runner_v1.py GRID, 4-fold study-grouped inner CV, unscaled median imputation
+    _run_matched_lowdim_trees(rows_df, folds, desc44, preds_by_model)
 
     # 1e. Training-study learning curve on Tab-12-Ridge and Tab-RatioOnly-Ridge
     rng = np.random.default_rng(20261122)
@@ -516,15 +619,25 @@ def run_tabular_and_lowdim_baselines(rows_df: pd.DataFrame, folds: list[dict], t
     used_f13 = set(f13["tr_ids"]) | set(f13["va_ids"]) | set(f13["te_ids"])
     dropped_f13 = sorted(all_ids - used_f13)
     tr_plus = np.sort(np.concatenate([f13["tr_ids"], np.array(dropped_f13, dtype=int)]))
-    # Recompute z on train+dropped
+    # Recompute z on train+dropped (ddof=1 matching gnn_runner_v1)
     ret_plus = np.concatenate([tr_plus, f13["va_ids"], f13["te_ids"]])
-    st_plus = rows_df.loc[ret_plus, ["study", "size_nm_clean"]].groupby("study")["size_nm_clean"].agg(["mean", lambda s: float(s.std(ddof=0))])
+    st_plus = rows_df.loc[ret_plus, ["study", "size_nm_clean"]].groupby("study")["size_nm_clean"].agg(
+        ["mean", lambda s: float(s.std(ddof=1)) if len(s) > 1 else float("nan")]
+    )
     st_plus.columns = ["mu", "sd"]
-    y_tr_plus = ((rows_df.loc[tr_plus, "size_nm_clean"].to_numpy() - st_plus.loc[rows_df.loc[tr_plus, "study"], "mu"].to_numpy()) /
-                 np.where(st_plus.loc[rows_df.loc[tr_plus, "study"], "sd"].to_numpy() > 1e-12, st_plus.loc[rows_df.loc[tr_plus, "study"], "sd"].to_numpy(), 1.0))
-    X_tr_p, X_te_p = prep_tabular_matrix(rows_df, tr_plus, f13["te_ids"], TAB_COLS)
-    m_p, _ = study_grouped_inner_cv_select(X_tr_p, y_tr_plus, rows_df.loc[tr_plus, "study"].to_numpy(), lambda a: Ridge(alpha=a), alphas)
-    rho_f13_with_dup, _ = safe_spearman(f13["y_te_z"], m_p.predict(X_te_p))
+    sd_p = st_plus.loc[rows_df.loc[tr_plus, "study"], "sd"].to_numpy(dtype=float)
+    y_tr_plus = np.where(
+        np.isfinite(sd_p) & (sd_p > 0.0),
+        (rows_df.loc[tr_plus, "size_nm_clean"].to_numpy(dtype=float) - st_plus.loc[rows_df.loc[tr_plus, "study"], "mu"].to_numpy(dtype=float)) / sd_p,
+        0.0,
+    )
+    _, _, pred_f13_dup = study_grouped_inner_cv_select_nested(
+        tr_plus, f13["te_ids"], y_tr_plus, rows_df.loc[tr_plus, "study"].to_numpy(),
+        lambda i_tr, i_te: prep_tabular_matrix(rows_df, i_tr, i_te, TAB_COLS),
+        lambda a: Ridge(alpha=a),
+        alphas,
+    )
+    rho_f13_with_dup, _ = safe_spearman(f13["y_te_z"], pred_f13_dup)
     rho_f13_dedup = preds_by_model["Tab-12-Ridge"][f13["partition"]]["rho"]
     dedup_sens = {
         "fold_idx": 13,
@@ -539,11 +652,387 @@ def run_tabular_and_lowdim_baselines(rows_df: pd.DataFrame, folds: list[dict], t
     return {"preds": preds_by_model, "learning_curve": lc_rows, "fold13_dedup_sensitivity": dedup_sens}
 
 
+def _prep_unscaled_from_array(
+    X_all: np.ndarray,
+    tr_ids: np.ndarray,
+    te_ids: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Training-only median imputation on unscaled feature matrix for tree ensembles."""
+    X_tr = X_all[tr_ids].copy()
+    X_te = X_all[te_ids].copy()
+    for j in range(X_tr.shape[1]):
+        col = X_tr[:, j]
+        med = float(np.nanmedian(col)) if np.isfinite(col).any() else 0.0
+        X_tr[:, j] = np.where(np.isfinite(X_tr[:, j]), X_tr[:, j], med)
+        X_te[:, j] = np.where(np.isfinite(X_te[:, j]), X_te[:, j], med)
+    return X_tr, X_te
+
+
+def _fit_nested_tree_fold_worker(args: tuple) -> tuple[str, dict]:
+    """Picklable top-level worker for ProcessPoolExecutor: 4-fold study-grouped nested CV + 5 outer seeds."""
+    part, X_all, studies_all, tr_ids, te_ids, y_tr, y_te, model_kind, seeds = args
+    from sklearn.model_selection import GroupKFold
+
+    st_tr = studies_all[tr_ids]
+    n_groups = len(np.unique(st_tr))
+    gkf = GroupKFold(n_splits=min(TREE_INNER_FOLDS, n_groups))
+    inner_splits = []
+    for a, b in gkf.split(tr_ids, groups=st_tr):
+        ia, ib = tr_ids[a], tr_ids[b]
+        Xa, Xb = _prep_unscaled_from_array(X_all, ia, ib)
+        inner_splits.append((Xa, y_tr[a], Xb, y_tr[b], st_tr[b]))
+
+    X_tr_full, X_te_full = _prep_unscaled_from_array(X_all, tr_ids, te_ids)
+    grid = TREE_GRID[model_kind]
+
+    # Select best hyperparameters via strictly nested 4-fold study-grouped inner CV (seed 42), then refit all 5 seeds
+    scores = []
+    for params in grid:
+        f_scores = []
+        for Xa, ya, Xb, yb, gb in inner_splits:
+            mdl = _make_tree(model_kind, params, seeds[0]).fit(Xa, ya)
+            pb = mdl.predict(Xb)
+            rs = []
+            for g in np.unique(gb):
+                m = gb == g
+                if m.sum() >= 5 and np.ptp(yb[m]) > 0:
+                    rs.append(safe_spearman(yb[m], pb[m])[0])
+            f_scores.append(float(np.mean(rs)) if rs else -np.inf)
+        scores.append(float(np.mean(f_scores)))
+    best_idx = int(np.argmax(np.where(np.isfinite(scores), scores, -np.inf)))
+    best_params = grid[best_idx]
+
+    seed_rhos, seed_def, preds_stack = [], [], []
+    undef_cnt = 0
+    for sd in seeds:
+        mdl_full = _make_tree(model_kind, best_params, sd).fit(X_tr_full, y_tr)
+        yp = mdl_full.predict(X_te_full).astype(np.float64)
+        r_val, und = safe_spearman(y_te, yp)
+        seed_rhos.append(r_val)
+        if und:
+            undef_cnt += 1
+        else:
+            seed_def.append(r_val)
+        preds_stack.append(yp)
+
+    return part, {
+        "row_id": te_ids,
+        "y_true": y_te,
+        "y_pred": np.mean(preds_stack, axis=0),
+        "rho": float(np.mean(seed_rhos)),
+        "rho_drop": float(np.mean(seed_def)) if seed_def else float("nan"),
+        "undefined": len(seed_def) == 0,
+        "undef_runs": int(undef_cnt),
+    }
+
+
+def _run_matched_lowdim_trees(
+    rows_df: pd.DataFrame,
+    folds: list[dict],
+    desc44: np.ndarray,
+    preds_by_model: dict[str, dict[str, dict]],
+) -> None:
+    """Evaluate matched 12-feature tabular and 56-feature (Desc44+Tab12) nested tree ensembles on P3."""
+    from concurrent.futures import ProcessPoolExecutor
+    import time
+
+    X_tab12 = rows_df[TAB_COLS].to_numpy(dtype=float)
+    X_desc56 = np.hstack([desc44, X_tab12])
+    studies_all = rows_df["study"].to_numpy()
+    seeds = (42, 1337, 2026, 7, 13)
+    specs = [
+        ("Tab12-RF-nst", "RF", X_tab12),
+        ("Tab12-LGB-nst", "LGB", X_tab12),
+        ("Tab12-XGB-nst", "XGB", X_tab12),
+        ("Desc44-Tab12-RF-nst", "RF", X_desc56),
+        ("Desc44-Tab12-LGB-nst", "LGB", X_desc56),
+        ("Desc44-Tab12-XGB-nst", "XGB", X_desc56),
+    ]
+    n_workers = min(6, os.cpu_count() or 4)
+    with ProcessPoolExecutor(max_workers=n_workers) as ex:
+        for name, mkind, X_mat in specs:
+            t0 = time.time()
+            print(f"    -> Matched low-dim tree: {name} (36 folds x 5 seeds, {n_workers} procs)...", flush=True)
+            tasks = [
+                (f["partition"], X_mat, studies_all, f["tr_ids"], f["te_ids"], f["y_tr_z"], f["y_te_z"], mkind, seeds)
+                for f in folds
+            ]
+            preds_by_model[name] = {}
+            for part, res in ex.map(_fit_nested_tree_fold_worker, tasks):
+                preds_by_model[name][part] = res
+            m_rho = float(np.mean([preds_by_model[name][f["partition"]]["rho"] for f in folds]))
+            print(f"       done {name}: mean_rho={m_rho:+.4f} ({time.time() - t0:.1f}s)", flush=True)
+
+
+def _run_nearest_analog_z_p3(
+    rows_df: pd.DataFrame,
+    folds: list[dict],
+    record_fn,
+) -> None:
+    """Exact standalone z-target parity Nearest-Analog Retrieval (2,048-bit ECFP4 + ratios + process)."""
+    from rdkit import Chem, DataStructs
+    from rdkit.Chem import rdFingerprintGenerator
+
+    roles = ("ionizable", "helper", "sterol", "peg")
+    gen = rdFingerprintGenerator.GetMorganGenerator(radius=2, fpSize=2048)
+    n = len(rows_df)
+    tan_mats = {}
+    for role in roles:
+        fps = [gen.GetFingerprint(Chem.MolFromSmiles(str(s))) for s in rows_df[f"clean_{role}_smiles"]]
+        mat = np.zeros((n, n), dtype=np.float64)
+        for i in range(n):
+            mat[i] = DataStructs.BulkTanimotoSimilarity(fps[i], fps)
+        tan_mats[role] = mat
+
+    ratios = rows_df[["can_ion", "can_help", "can_ster", "can_peg"]].to_numpy(dtype=np.float64)
+    flow = np.log10(np.clip(rows_df["Process_FlowRate_clean"].to_numpy(dtype=np.float64), 1e-6, None))
+    flow[rows_df["Process_FlowRate_clean"].isna().to_numpy()] = np.nan
+    proc = np.column_stack([
+        flow,
+        rows_df["Process_Ratio_AqOrg_clean"].to_numpy(dtype=np.float64),
+        rows_df["Process_pH_clean"].to_numpy(dtype=np.float64),
+        rows_df["Process_Is_Microfluidic_clean"].to_numpy(dtype=np.float64),
+    ])
+    sizes = rows_df["size_nm_clean"].to_numpy(dtype=np.float64)
+    studies = rows_df["study"].astype(str).to_numpy()
+    presets = ("chem_equal", "chem_ion_heavy", "chem_comp", "chem_comp_proc")
+    ks = (1, 3, 5)
+
+    def within_study_z(idx_ref: np.ndarray, idx_tgt: np.ndarray) -> np.ndarray:
+        ref_df = pd.DataFrame({"s": studies[idx_ref], "y": sizes[idx_ref]})
+        st_mean = ref_df.groupby("s")["y"].mean().to_dict()
+        st_sd = ref_df.groupby("s")["y"].std(ddof=1).to_dict()
+        g_mean, g_sd = float(sizes[idx_ref].mean()), float(sizes[idx_ref].std(ddof=1))
+        out = np.empty(len(idx_tgt), dtype=np.float64)
+        for i, rid in enumerate(idx_tgt):
+            s = studies[rid]
+            mu = st_mean.get(s, g_mean)
+            sd = st_sd.get(s, g_sd)
+            if not np.isfinite(sd) or sd <= 1e-8:
+                sd = g_sd
+            out[i] = (sizes[rid] - mu) / sd
+        return out
+
+    def pw_dist(q_idx, tr_idx, med, sd, preset):
+        d_ion = 1.0 - tan_mats["ionizable"][np.ix_(q_idx, tr_idx)]
+        d_hlp = 1.0 - tan_mats["helper"][np.ix_(q_idx, tr_idx)]
+        d_str = 1.0 - tan_mats["sterol"][np.ix_(q_idx, tr_idx)]
+        d_peg = 1.0 - tan_mats["peg"][np.ix_(q_idx, tr_idx)]
+        if preset == "chem_equal":
+            return 0.25 * (d_ion + d_hlp + d_str + d_peg)
+        if preset == "chem_ion_heavy":
+            return 0.55 * d_ion + 0.15 * d_hlp + 0.15 * d_str + 0.15 * d_peg
+        rq, rt = ratios[q_idx][:, None, :], ratios[tr_idx][None, :, :]
+        valid_r = np.isfinite(rq).all(axis=2) & np.isfinite(rt).all(axis=2)
+        d_comp = np.where(valid_r, 0.5 * np.nansum(np.abs(rq - rt), axis=2), 0.25)
+        d_chem = 0.50 * d_ion + 0.17 * d_hlp + 0.16 * d_str + 0.17 * d_peg
+        if preset == "chem_comp":
+            return 0.70 * d_chem + 0.30 * d_comp
+        pq = np.where(np.isfinite(proc[q_idx]), proc[q_idx], med)
+        pt = np.where(np.isfinite(proc[tr_idx]), proc[tr_idx], med)
+        pq_z, pt_z = (pq - med) / sd, (pt - med) / sd
+        d_proc = np.mean(np.minimum(np.abs(pq_z[:, None, :] - pt_z[None, :, :]), 2.0), axis=2) / 2.0
+        return 0.55 * d_chem + 0.25 * d_comp + 0.20 * d_proc
+
+    def knn_pred(dmat, tr_y, tr_ids, k):
+        preds = np.empty(dmat.shape[0], dtype=np.float64)
+        for i in range(dmat.shape[0]):
+            top = np.lexsort((tr_ids, dmat[i]))[:k]
+            w = 1.0 / (dmat[i, top] + 1e-3)
+            preds[i] = float(np.sum(w * tr_y[top]) / np.sum(w))
+        return preds
+
+    fold_rhos = []
+    fold_rhos_raw = []
+    for f in folds:
+        tr, va, te = f["tr_ids"], f["va_ids"], f["te_ids"]
+        tr_proc = proc[tr]
+        med = np.where(np.isfinite(np.nanmedian(tr_proc, axis=0)), np.nanmedian(tr_proc, axis=0), 0.0)
+        sd = np.nanstd(tr_proc, axis=0)
+        sd = np.where(np.isfinite(sd) & (sd > 1e-8), sd, 1.0)
+        tr_y = within_study_z(tr, tr)
+        va_y = within_study_z(va, va)
+        best_cfg, best_mse = None, float("inf")
+        for preset in presets:
+            d_val = pw_dist(va, tr, med, sd, preset)
+            for k in ks:
+                pv = knn_pred(d_val, tr_y, tr, k)
+                mse = float(np.mean((va_y - pv) ** 2))
+                if mse < best_mse - 1e-12:
+                    best_mse = mse
+                    best_cfg = (preset, k)
+        d_te = pw_dist(te, tr, med, sd, best_cfg[0])
+        pt = knn_pred(d_te, tr_y, tr, best_cfg[1])
+        record_fn("Nearest-Analog-z", f, pt)
+        fold_rhos.append(safe_spearman(f["y_te_z"], pt)[0])
+        fold_rhos_raw.append(float(spearmanr(f["y_te_z"], pt).statistic) if np.ptp(pt) > 0 else 0.0)
+    assert abs(float(np.mean(fold_rhos_raw)) - 0.1262510419288231) < 1e-6, "Nearest-Analog raw parity mismatch"
+    assert abs(float(np.mean(fold_rhos)) - 0.11737699915919683) < 1e-6, "Nearest-Analog ULP-safe parity mismatch"
+
+
+def compute_l1_loco_sensitivity(
+    rows_df: pd.DataFrame,
+    folds: list[dict],
+    tree_data,
+    tab_preds: dict,
+    exposure_df: pd.DataFrame,
+) -> dict:
+    """Strict Leave-One-Author-Cluster-Out (L1-LOCO) sensitivity: exclude all training studies sharing
+    the held-out publication's L1 last-author cluster before fitting each CPU model."""
+    cl_df = pd.read_csv(LAB_CLUSTERS_CSV)
+    study_to_l1 = dict(zip(cl_df["study_doi"].astype(str), cl_df["cluster_last_author_rule"].astype(int)))
+    row_l1 = rows_df["study"].astype(str).map(study_to_l1).to_numpy()
+    assert not pd.isna(row_l1).any(), "Unmapped study DOI in STEP7A_LAB_CLUSTERS.csv"
+
+    desc44 = tree_data.X4_static[:, 4096:].astype(float)
+    alphas = [0.1, 1.0, 10.0, 100.0, 1000.0]
+    cont_idx = [0, 1, 2, 3, 4, 5, 7]
+    bin_idx = [6, 8, 9, 10, 11]
+
+    exp_map = exposure_df.set_index("fold_idx")
+    parts = [f["partition"] for f in folds]
+    fidxs = [f["fold_idx"] for f in folds]
+    cl_L1 = np.array([exp_map.loc[i, "cluster_L1"] for i in fidxs])
+    exposed_l1_mask = np.array([bool(exp_map.loc[i, "exposed_L1"]) for i in fidxs])
+
+    # Identify per-fold strict L1-LOCO training indices (dropping any training row in held-out study's L1 cluster)
+    loco_folds = []
+    n_dropped_per_fold = []
+    for f in folds:
+        te_l1 = study_to_l1[str(f["study"])]
+        tr = f["tr_ids"]
+        keep_mask = row_l1[tr] != te_l1
+        tr_loco = tr[keep_mask]
+        y_tr_loco = f["y_tr_z"][keep_mask]
+        n_dropped_per_fold.append(int((~keep_mask).sum()))
+        loco_folds.append({**f, "tr_loco": tr_loco, "y_tr_loco": y_tr_loco, "n_dropped": int((~keep_mask).sum())})
+
+    train_exposed_mask = np.array([d > 0 for d in n_dropped_per_fold], dtype=bool)
+    models_to_eval = [
+        "Tab-12-Ridge",
+        "Tab-12-SplineGAM-Ridge",
+        "Chem-Desc44-Tab12-Ridge",
+        "Tab12-RF-nst",
+        "Tab12-LGB-nst",
+        "Tab12-XGB-nst",
+        "Desc44-Tab12-RF-nst",
+        "Desc44-Tab12-LGB-nst",
+        "Desc44-Tab12-XGB-nst",
+    ]
+    from concurrent.futures import ProcessPoolExecutor
+    import time
+
+    X_tab12 = rows_df[TAB_COLS].to_numpy(dtype=float)
+    X_desc56 = np.hstack([desc44, X_tab12])
+    studies_all = rows_df["study"].to_numpy()
+    seeds = (42, 1337, 2026, 7, 13)
+    n_workers = min(6, os.cpu_count() or 4)
+    loco_rhos: dict[str, np.ndarray] = {}
+    with ProcessPoolExecutor(max_workers=n_workers) as ex:
+        for mname in models_to_eval:
+            t0 = time.time()
+            print(f"    -> L1-LOCO sensitivity: {mname}...", flush=True)
+            if mname in ("Tab-12-Ridge", "Tab-12-SplineGAM-Ridge", "Chem-Desc44-Tab12-Ridge"):
+                vals = []
+                for lf in loco_folds:
+                    if lf["n_dropped"] == 0:
+                        vals.append(float(tab_preds[mname][lf["partition"]]["rho"]))
+                        continue
+                    tr_l, y_tr_l, te, y_te = lf["tr_loco"], lf["y_tr_loco"], lf["te_ids"], lf["y_te_z"]
+                    st_tr_l = rows_df.loc[tr_l, "study"].to_numpy()
+                    if mname == "Tab-12-Ridge":
+                        _, _, pred = study_grouped_inner_cv_select_nested(
+                            tr_l, te, y_tr_l, st_tr_l,
+                            lambda i_tr, i_te: prep_tabular_matrix(rows_df, i_tr, i_te, TAB_COLS),
+                            lambda a: Ridge(alpha=a),
+                            alphas,
+                        )
+                    elif mname == "Tab-12-SplineGAM-Ridge":
+                        def prep_gam(i_tr, i_te):
+                            a_tr, a_te = prep_tabular_matrix(rows_df, i_tr, i_te, TAB_COLS)
+                            sp = SplineTransformer(n_knots=4, degree=2, include_bias=False)
+                            return (
+                                np.hstack([sp.fit_transform(a_tr[:, cont_idx]), a_tr[:, bin_idx]]),
+                                np.hstack([sp.transform(a_te[:, cont_idx]), a_te[:, bin_idx]]),
+                            )
+                        _, _, pred = study_grouped_inner_cv_select_nested(
+                            tr_l, te, y_tr_l, st_tr_l, prep_gam, lambda a: Ridge(alpha=a), alphas
+                        )
+                    else:
+                        def prep_desc44(i_tr, i_te):
+                            a_tr, a_te = prep_tabular_matrix(rows_df, i_tr, i_te, TAB_COLS)
+                            sc_d = StandardScaler()
+                            d_tr = np.clip(sc_d.fit_transform(desc44[i_tr]), -5.0, 5.0)
+                            d_te = np.clip(sc_d.transform(desc44[i_te]), -5.0, 5.0)
+                            return np.hstack([a_tr, d_tr]), np.hstack([a_te, d_te])
+                        _, _, pred = study_grouped_inner_cv_select_nested(
+                            tr_l, te, y_tr_l, st_tr_l, prep_desc44, lambda a: Ridge(alpha=a), [1.0, 10.0, 100.0, 1000.0, 5000.0]
+                        )
+                    vals.append(safe_spearman(y_te, pred)[0])
+            else:
+                mkind = mname.split("-")[-2]
+                X_mat = X_desc56 if mname.startswith("Desc44-") else X_tab12
+                affected = [lf for lf in loco_folds if lf["n_dropped"] > 0]
+                tasks = [
+                    (lf["partition"], X_mat, studies_all, lf["tr_loco"], lf["te_ids"], lf["y_tr_loco"], lf["y_te_z"], mkind, seeds)
+                    for lf in affected
+                ]
+                aff_map = {part: float(res["rho"]) for part, res in ex.map(_fit_nested_tree_fold_worker, tasks)}
+                vals = [
+                    aff_map[lf["partition"]] if lf["n_dropped"] > 0 else float(tab_preds[mname][lf["partition"]]["rho"])
+                    for lf in loco_folds
+                ]
+            loco_rhos[mname] = np.array(vals, dtype=float)
+            print(f"       done L1-LOCO {mname}: mean_rho={float(np.mean(vals)):+.4f} ({time.time() - t0:.1f}s)", flush=True)
+
+    arm_results = {}
+    raw_ps_all, raw_ps_tr_exp = [], []
+    for mname in models_to_eval:
+        p3_arr = np.array([tab_preds[mname][p]["rho"] for p in parts], dtype=float)
+        lc_arr = loco_rhos[mname]
+        diff_all = p3_arr - lc_arr
+        b_loco = unified_cluster_bootstrap(lc_arr, cl_L1, seed=901, cluster_equal_weight=False)
+        b_diff_all = unified_cluster_bootstrap(diff_all, cl_L1, seed=902, cluster_equal_weight=False)
+        b_diff_exp = unified_cluster_bootstrap(diff_all[train_exposed_mask], cl_L1[train_exposed_mask], seed=903, cluster_equal_weight=False)
+        raw_ps_all.append(b_diff_all["p_boot"])
+        raw_ps_tr_exp.append(b_diff_exp["p_boot"])
+        arm_results[mname] = {
+            "p3_mean_rho_36": float(np.mean(p3_arr)),
+            "l1_loco_mean_rho_36": float(np.mean(lc_arr)),
+            "l1_loco_L1_ci95": [b_loco["ci95_lo"], b_loco["ci95_hi"]],
+            "diff_p3_minus_loco_36": float(np.mean(diff_all)),
+            "diff_36_L1_ci95": [b_diff_all["ci95_lo"], b_diff_all["ci95_hi"]],
+            "diff_36_L1_p": b_diff_all["p_boot"],
+            "train_exposed_p3_mean": float(np.mean(p3_arr[train_exposed_mask])),
+            "train_exposed_loco_mean": float(np.mean(lc_arr[train_exposed_mask])),
+            "diff_train_exposed": float(np.mean(diff_all[train_exposed_mask])),
+            "diff_train_exposed_L1_ci95": [b_diff_exp["ci95_lo"], b_diff_exp["ci95_hi"]],
+            "diff_train_exposed_L1_p": b_diff_exp["p_boot"],
+            "all21_exposed_p3_mean": float(np.mean(p3_arr[exposed_l1_mask])),
+            "all21_exposed_loco_mean": float(np.mean(lc_arr[exposed_l1_mask])),
+        }
+    bh_all = bh_adjust(np.array(raw_ps_all, dtype=float))
+    bh_exp = bh_adjust(np.array(raw_ps_tr_exp, dtype=float))
+    for i, mname in enumerate(models_to_eval):
+        arm_results[mname]["diff_36_L1_p_bh9"] = float(bh_all[i])
+        arm_results[mname]["diff_train_exposed_L1_p_bh9"] = float(bh_exp[i])
+
+    return {
+        "n_folds_total": int(len(folds)),
+        "n_folds_exposed_L1_any": int(exposed_l1_mask.sum()),
+        "n_folds_with_train_L1_siblings_dropped": int(train_exposed_mask.sum()),
+        "mean_train_rows_dropped_on_affected_folds": float(np.mean([d for d in n_dropped_per_fold if d > 0])),
+        "total_train_rows_dropped_across_36_folds": int(sum(n_dropped_per_fold)),
+        "arms": arm_results,
+    }
+
+
 def summarize_p3_arms_and_clusters(
     saved_p3: dict,
     tab_preds: dict,
     folds: list[dict],
     exposure_df: pd.DataFrame,
+    rows_df: pd.DataFrame,
 ) -> dict:
     """Section 2: Unified cluster-aware inference (L1 & L2), drop-undefined co-primary, and pooled/row-weighted metrics."""
     exp_map = exposure_df.set_index("fold_idx")
@@ -592,13 +1081,16 @@ def summarize_p3_arms_and_clusters(
         if arm.endswith("-Raw"):
             continue
         r_zero = np.array([pmap[p]["rho"] for p in parts], dtype=float)
-        r_drop = np.array([np.nan if pmap[p]["undefined"] else pmap[p]["rho"] for p in parts], dtype=float)
+        r_drop = np.array([
+            pmap[p]["rho_drop"] if "rho_drop" in pmap[p] else (np.nan if pmap[p]["undefined"] else pmap[p]["rho"])
+            for p in parts
+        ], dtype=float)
         y_all = np.concatenate([pmap[p]["y_true"] for p in parts])
         p_all = np.concatenate([pmap[p]["y_pred"] for p in parts])
         arm_fold_rho[arm] = r_zero
         arm_fold_rho_drop[arm] = r_drop
         arm_pooled_rho[arm] = safe_spearman(y_all, p_all)[0]
-        arm_undef_runs[arm] = int(sum(pmap[p]["undefined"] for p in parts))
+        arm_undef_runs[arm] = int(sum(pmap[p].get("undef_runs", int(pmap[p]["undefined"])) for p in parts))
 
     # Build arm summary table with fold-level, L1-cluster, L2-cluster, row-weighted, pooled, and drop-undefined
     arm_summaries = {}
@@ -667,6 +1159,62 @@ def summarize_p3_arms_and_clusters(
     contrasts_vs_ridge = make_contrasts("Tab-12-Ridge", ["G0c", "A1", "C1", "C2", "T1-XGB-nst", "Rule-NegPEG", "Tab-RatioOnly-Ridge", "Tab-ProcessOnly-Ridge", "Tab-MissingOnly-Ridge", "Tab-RatioProc-Ridge", "Tab-12-SplineGAM-Ridge", "Chem-Desc44-Tab12-Ridge"])
     contrasts_vs_peg = make_contrasts("Rule-NegPEG", ["G0c", "A1", "C2", "Tab-12-Ridge", "Tab-RatioOnly-Ridge", "T1-XGB-nst"])
 
+    # Parent-matched 8-test curation sensitivity family (matching compare_arms.py: common rows + clean size_nm_clean)
+    size_clean_map = rows_df["size_nm_clean"]
+    parent_sens_pairs = [
+        ("G0c", "S_NORATIO"),
+        ("G0c", "S_STRICT"),
+        ("G0c", "S_NORANGE"),
+        ("G0c", "S_FIRSTNUM"),
+        ("T1-RF-nst", "T1-RF-nst-noratio"),
+        ("T1-RF-nst", "T1-RF-nst-strict"),
+        ("T1-LGB-def", "T1-LGB-def-noratio"),
+        ("T1-LGB-def", "T1-LGB-def-strict"),
+    ]
+    curation_parent_matched = {}
+    pm_l1_ps, pm_sf_ps, pm_keys = [], [], []
+    for parent_arm, sens_arm in parent_sens_pairs:
+        if parent_arm not in saved_p3 or sens_arm not in saved_p3:
+            continue
+        fold_diffs = []
+        for part in parts:
+            p_runs = {r["seed"]: r for r in saved_p3[parent_arm][part]}
+            s_runs = {r["seed"]: r for r in saved_p3[sens_arm][part]}
+            common_seeds = sorted(set(p_runs.keys()) & set(s_runs.keys()))
+            seed_diffs = []
+            for sd_id in common_seeds:
+                pr, sr = p_runs[sd_id], s_runs[sd_id]
+                common_ids, pi, si = np.intersect1d(pr["row_id"], sr["row_id"], return_indices=True)
+                y_clean = size_clean_map.loc[common_ids].to_numpy(dtype=float)
+                r_p, _ = safe_spearman(y_clean, pr["y_pred"][pi]) if len(common_ids) >= 3 else (0.0, True)
+                r_s, _ = safe_spearman(y_clean, sr["y_pred"][si]) if len(common_ids) >= 3 else (0.0, True)
+                seed_diffs.append(r_p - r_s)
+            fold_diffs.append(float(np.mean(seed_diffs)))
+        d_arr = np.array(fold_diffs, dtype=float)
+        l1_b = unified_cluster_bootstrap(d_arr, cl_L1, seed=202, cluster_equal_weight=False)
+        l2_b = unified_cluster_bootstrap(d_arr, cl_L2, seed=204, cluster_equal_weight=False)
+        sf_p = sign_flip_p(d_arr, seed=206)
+        curation_parent_matched[sens_arm] = {
+            "parent_arm": parent_arm,
+            "sensitivity_arm": sens_arm,
+            "parent_mean_rho_36": float(arm_fold_rho[parent_arm].mean()),
+            "sensitivity_mean_rho_36": float(arm_fold_rho[sens_arm].mean()),
+            "matched_diff_parent_minus_sens": float(d_arr.mean()),
+            "L1_cluster_ci95": [l1_b["ci95_lo"], l1_b["ci95_hi"]],
+            "L1_cluster_p": l1_b["p_boot"],
+            "L2_cluster_p": l2_b["p_boot"],
+            "fold_signflip_p": sf_p,
+        }
+        pm_keys.append(sens_arm)
+        pm_l1_ps.append(l1_b["p_boot"])
+        pm_sf_ps.append(sf_p)
+    if pm_keys:
+        bh_l1 = bh_adjust(pm_l1_ps)
+        bh_sf = bh_adjust(pm_sf_ps)
+        for k, p1, p2 in zip(pm_keys, bh_l1, bh_sf):
+            curation_parent_matched[k]["L1_p_bh8"] = p1
+            curation_parent_matched[k]["fold_signflip_p_bh8"] = p2
+
     return {
         "n_L1_clusters_heldout": int(len(np.unique(cl_L1))),
         "n_L2_clusters_heldout": int(len(np.unique(cl_L2))),
@@ -674,6 +1222,7 @@ def summarize_p3_arms_and_clusters(
         "contrasts_vs_G0c": contrasts_vs_g0c,
         "contrasts_vs_Tab12Ridge": contrasts_vs_ridge,
         "contrasts_vs_RuleNegPEG": contrasts_vs_peg,
+        "curation_sensitivities_parent_matched": curation_parent_matched,
         "arm_fold_rho": {k: v.tolist() for k, v in arm_fold_rho.items()},
     }
 
@@ -758,7 +1307,8 @@ def compute_nse_and_like_for_like_ladder(saved: dict, folds: list[dict], exposur
         }
     g3 = np.array([float(np.mean([safe_spearman(r["y_true"], r["y_pred"])[0] for r in saved["P3"]["G0c"][p]])) for p in parts_p3])
     n3 = np.array([float(np.mean([safe_spearman(r["y_true"], r["y_pred"])[0] for r in saved["P3"]["NSE"][p]])) for p in parts_p3])
-    b3 = unified_cluster_bootstrap(g3 - n3, cl_L1, seed=305)
+    # Use seed=202 to match contrasts_vs_G0c["NSE"] identically (single Monte Carlo stream)
+    b3 = unified_cluster_bootstrap(g3 - n3, cl_L1, seed=202)
     nse_ablation["P3"] = {
         "G0c": float(g3.mean()),
         "NSE": float(n3.mean()),
@@ -997,6 +1547,7 @@ def compute_robust_raw_size_and_kshot(
     for arm in raw_models:
         y_true_log_all, y_pred_log_all, y_base_log_all = [], [], []
         y_true_nm_all, y_pred_nm_all, y_base_nm_all = [], [], []
+        y_base_med_nm_all, y_base_arith_nm_all = [], []
         cl_row_all = []
         fold_maes, fold_base_maes, fold_rmses, fold_base_rmses, fold_r2s, fold_cls = [], [], [], [], [], []
         fold_names = []
@@ -1007,6 +1558,9 @@ def compute_robust_raw_size_and_kshot(
             base_log = float(f["y_tr_log"].mean())
             sd_tr_log = float(f["y_tr_log"].std(ddof=1))
             base_nm = float(10.0 ** base_log)
+            y_tr_nm = rows_df.loc[f["tr_ids"], "size_nm_clean"].to_numpy(dtype=float)
+            base_med_nm = float(np.median(y_tr_nm))
+            base_arith_nm = float(np.mean(y_tr_nm))
             y_te_log = f["y_te_log"]
             y_te_nm = f["y_te_nm"]
 
@@ -1035,6 +1589,8 @@ def compute_robust_raw_size_and_kshot(
             y_true_nm_all.append(y_te_nm)
             y_pred_nm_all.append(p_nm)
             y_base_nm_all.append(np.full_like(y_te_nm, base_nm))
+            y_base_med_nm_all.append(np.full_like(y_te_nm, base_med_nm))
+            y_base_arith_nm_all.append(np.full_like(y_te_nm, base_arith_nm))
             cl_row_all.append(np.full(len(y_te_nm), cl))
 
             fold_maes.append(float(np.mean(np.abs(y_te_nm - p_nm))))
@@ -1049,6 +1605,7 @@ def compute_robust_raw_size_and_kshot(
 
         yt_l, yp_l, yb_l = np.concatenate(y_true_log_all), np.concatenate(y_pred_log_all), np.concatenate(y_base_log_all)
         yt_n, yp_n, yb_n = np.concatenate(y_true_nm_all), np.concatenate(y_pred_nm_all), np.concatenate(y_base_nm_all)
+        yb_med_n, yb_arith_n = np.concatenate(y_base_med_nm_all), np.concatenate(y_base_arith_nm_all)
         cl_r = np.concatenate(cl_row_all)
         fold_maes, fold_base_maes = np.array(fold_maes), np.array(fold_base_maes)
         fold_rmses, fold_base_rmses = np.array(fold_rmses), np.array(fold_base_rmses)
@@ -1057,13 +1614,14 @@ def compute_robust_raw_size_and_kshot(
 
         # Calibration slope & intercept on log10 scale: y_true_log ~ a + b * y_pred_log
         b_slope, a_int = np.polyfit(yp_l, yt_l, 1)
+        base_pooled_slope = float(np.polyfit(yb_l, yt_l, 1)[0]) if float(np.std(yb_l)) > 1e-12 else float("nan")
 
-        # L1-cluster bootstrap for pooled metrics
+        # L1-cluster bootstrap for pooled metrics (20,000 draws matching unified bootstrap count)
         uniq = np.unique(fold_cls)
         rng = np.random.default_rng(601)
         blocks = [(yt_l[cl_r == u], yp_l[cl_r == u], yt_n[cl_r == u], yp_n[cl_r == u]) for u in uniq]
         b_lrmse, b_nmae, b_nmedae, b_nrmse, b_slope_arr = [], [], [], [], []
-        for _ in range(4000):
+        for _ in range(20000):
             dr = rng.integers(0, len(uniq), size=len(uniq))
             yl = np.concatenate([blocks[i][0] for i in dr])
             pl = np.concatenate([blocks[i][1] for i in dr])
@@ -1088,18 +1646,23 @@ def compute_robust_raw_size_and_kshot(
             "pooled_nm_rmse": float(np.sqrt(np.mean((yt_n - yp_n) ** 2))),
             "pooled_nm_rmse_L1_ci95": [float(np.quantile(b_nrmse, 0.025)), float(np.quantile(b_nrmse, 0.975))],
             "baseline_pooled_nm_rmse": float(np.sqrt(np.mean((yt_n - yb_n) ** 2))),
+            "baseline_arith_mean_pooled_nm_rmse": float(np.sqrt(np.mean((yt_n - yb_arith_n) ** 2))),
             "pooled_nm_mae": float(np.mean(np.abs(yt_n - yp_n))),
             "pooled_nm_mae_L1_ci95": [float(np.quantile(b_nmae, 0.025)), float(np.quantile(b_nmae, 0.975))],
             "baseline_pooled_nm_mae": float(np.mean(np.abs(yt_n - yb_n))),
+            "baseline_train_median_pooled_nm_mae": float(np.mean(np.abs(yt_n - yb_med_n))),
             "pooled_nm_medae": float(np.median(np.abs(yt_n - yp_n))),
             "pooled_nm_medae_L1_ci95": [float(np.quantile(b_nmedae, 0.025)), float(np.quantile(b_nmedae, 0.975))],
             "baseline_pooled_nm_medae": float(np.median(np.abs(yt_n - yb_n))),
+            "baseline_train_median_pooled_nm_medae": float(np.median(np.abs(yt_n - yb_med_n))),
             "study_median_mae": float(np.median(fold_maes)),
             "study_median_mae_gain_vs_base": float(np.median(fold_base_maes - fold_maes)),
             "study_median_rmse_gain_vs_base": float(np.median(fold_base_rmses - fold_rmses)),
             "calibration_slope_log10": float(b_slope),
             "calibration_slope_L1_ci95": [float(np.quantile(b_slope_arr, 0.025)), float(np.quantile(b_slope_arr, 0.975))],
             "calibration_intercept_log10": float(a_int),
+            "baseline_pooled_calibration_slope_log10": base_pooled_slope,
+            "n_boot_raw": 20000,
             "mean_fold_log10_r2": float(np.mean(fold_r2s)),
             "median_fold_log10_r2": float(np.median(fold_r2s)),
             "worst_r2_fold_study": fold_names[worst_idx],
@@ -1228,17 +1791,21 @@ def compute_decision_ranking_and_samechem_loso(
         null_exp_to_min = float((n + 1.0) / (m_min + 1.0))
         null_exp_to_topq = float((n + 1.0) / (m_topq + 1.0))
 
-        # Relevance for NDCG@3 (higher = smaller size)
+        # Relevance for NDCG@3 (higher = smaller size; range-normalized size relevance)
         span = float(np.max(y_true) - min_val)
         rel = (np.max(y_true) - y_true) / span if span > 1e-12 else np.ones(n)
         ideal_rel = np.sort(rel)[::-1][:min(3, n)]
         disc = 1.0 / np.log2(np.arange(2, len(ideal_rel) + 2))
         idcg = float(np.sum(ideal_rel * disc))
+        # Exact analytic uniform-order expectation for NDCG@3 on this fold
+        null_ndcg3 = float(np.mean(rel) * np.sum(disc) / idcg) if idcg > 1e-12 else 1.0
 
+        # Quantize predictions to 1e-10 so IEEE-754 ULP noise (<1e-12) is broken uniformly at random
+        y_pred_q = np.round(np.asarray(y_pred, dtype=float), 10)
         t1s, tqs, ndcgs, regs, exp_mins, exp_tqs = [], [], [], [], [], []
         for _ in range(n_ties):
             noise = rng.uniform(0.0, 1e-12, size=n)
-            order = np.argsort(y_pred + noise)  # smallest predicted first
+            order = np.argsort(y_pred_q + noise)  # smallest predicted first
             t1s.append(float(is_min[order[0]]))
             tqs.append(float(is_topq[order[:k_q]].mean()))
             k3 = min(3, n)
@@ -1258,6 +1825,7 @@ def compute_decision_ranking_and_samechem_loso(
             "topq": float(np.mean(tqs)),
             "null_topq": null_topq,
             "ndcg3": float(np.mean(ndcgs)),
+            "null_ndcg3": null_ndcg3,
             "regret3": float(np.mean(regs)),
             "exp_to_min": float(np.mean(exp_mins)),
             "null_exp_to_min": null_exp_to_min,
@@ -1268,8 +1836,42 @@ def compute_decision_ranking_and_samechem_loso(
             "exp_saved_topq": float(null_exp_to_topq - np.mean(exp_tqs)),
         }
 
+    # Exact 5,000 study-stratified permutation null on the v1.2 Table 6 size-distance estimands
+    n_perm_rank = 5000
+    rng_perm = np.random.default_rng(705)
+    perm_t1 = np.zeros(n_perm_rank, dtype=float)
+    perm_tq = np.zeros(n_perm_rank, dtype=float)
+    perm_ndcg = np.zeros(n_perm_rank, dtype=float)
+    perm_reg = np.zeros(n_perm_rank, dtype=float)
+    for f in folds:
+        yt = f["y_te_z"]
+        n = len(yt)
+        min_v = float(np.min(yt))
+        is_min = np.isclose(yt, min_v, atol=1e-9)
+        q25 = float(np.quantile(yt, 0.25))
+        is_topq = yt <= q25 + 1e-9
+        k_q = max(1, int(math.ceil(0.25 * n)))
+        span = float(np.max(yt) - min_v)
+        rel = (np.max(yt) - yt) / span if span > 1e-12 else np.ones(n)
+        k3 = min(3, n)
+        disc = 1.0 / np.log2(np.arange(2, k3 + 2))
+        idcg = float(np.sum(np.sort(rel)[::-1][:k3] * disc))
+        # Generate n_perm_rank random orderings via argpartition/argsort of uniform noise
+        u = rng_perm.random((n_perm_rank, n))
+        orders = np.argsort(u, axis=1)
+        perm_t1 += is_min[orders[:, 0]].astype(float)
+        perm_tq += is_topq[orders[:, :k_q]].mean(axis=1)
+        dcg_p = (rel[orders[:, :k3]] * disc[None, :]).sum(axis=1)
+        perm_ndcg += dcg_p / idcg if idcg > 1e-12 else 1.0
+        best3_p = yt[orders[:, :k3]].min(axis=1)
+        perm_reg += (best3_p - min_v) / span if span > 1e-12 else 0.0
+    perm_t1 /= len(folds)
+    perm_tq /= len(folds)
+    perm_ndcg /= len(folds)
+    perm_reg /= len(folds)
+
     rng = np.random.default_rng(701)
-    arms = ["G0c", "A1", "C1", "C2", "T1-XGB-nst", "Tab-12-Ridge", "Tab-12-SplineGAM-Ridge", "Rule-NegPEG"]
+    arms = ["G0c", "A1", "C1", "C2", "T1-XGB-nst", "Tab-12-Ridge", "Tab-12-SplineGAM-Ridge", "Chem-Desc44-Tab12-Ridge", "Rule-NegPEG"]
     ranking_out = {}
     strat_out = {}
 
@@ -1307,10 +1909,21 @@ def compute_decision_ranking_and_samechem_loso(
             res_a[k] = {"mean": b["mean"], "L1_ci95": [b["ci95_lo"], b["ci95_hi"]]}
         null_t1 = float(np.mean([m["null_top1"] for m in fold_m]))
         null_tq = float(np.mean([m["null_topq"] for m in fold_m]))
+        null_ndcg = float(np.mean([m["null_ndcg3"] for m in fold_m]))
         res_a["null_top1"] = null_t1
         res_a["null_topq"] = null_tq
+        res_a["null_ndcg3"] = null_ndcg
+        res_a["null_regret3_perm_mean"] = float(perm_reg.mean())
         res_a["enrichment_top1"] = float(res_a["top1"]["mean"] / null_t1)
         res_a["enrichment_topq"] = float(res_a["topq"]["mean"] / null_tq)
+        # 5,000 study-stratified one-sided permutation p-values + BH-4 on the exact Table 6 estimands
+        p_t1 = float((np.sum(perm_t1 >= res_a["top1"]["mean"] - 1e-12) + 1.0) / (n_perm_rank + 1.0))
+        p_tq = float((np.sum(perm_tq >= res_a["topq"]["mean"] - 1e-12) + 1.0) / (n_perm_rank + 1.0))
+        p_nd = float((np.sum(perm_ndcg >= res_a["ndcg3"]["mean"] - 1e-12) + 1.0) / (n_perm_rank + 1.0))
+        p_rg = float((np.sum(perm_reg <= res_a["regret3"]["mean"] + 1e-12) + 1.0) / (n_perm_rank + 1.0))
+        p_bh4 = bh_adjust([p_t1, p_tq, p_nd, p_rg])
+        res_a["perm5000_onesided_p"] = {"top1": p_t1, "topq": p_tq, "ndcg3": p_nd, "regret3": p_rg}
+        res_a["perm5000_bh4_p"] = {"top1": p_bh4[0], "topq": p_bh4[1], "ndcg3": p_bh4[2], "regret3": p_bh4[3]}
         ranking_out[arm] = res_a
 
         # Stratified top-1 and rho by study size and chemistry novelty
@@ -1332,12 +1945,15 @@ def compute_decision_ranking_and_samechem_loso(
                 "enrichment_top1": float(t1_arr[mask].mean() / nt1_arr[mask].mean()),
             }
 
-    # Target-window screening (60-100 nm and 50-120 nm delivery windows on raw-size models)
+    # Target-window screening (60-100 nm and 50-120 nm delivery windows on ALL 6 raw-size models with uniform tie-averaging)
+    all_raw_window_arms = ["GR", "TR-RF-def", "TR-RF-nst", "TR-LGB-def", "TR-LGB-nst", "Tab-12-Ridge-Raw"]
     window_out = {}
+    all12_keys, all12_ps = [], []
     for wname, lo_w, hi_w in [("window_60_100nm", 60.0, 100.0), ("window_50_120nm", 50.0, 120.0)]:
         mid = 0.5 * (lo_w + hi_w)
         window_out[wname] = {}
-        for arm in ["GR", "TR-LGB-def", "TR-RF-nst", "Tab-12-Ridge-Raw"]:
+        w6_arms, w6_ps = [], []
+        for arm in all_raw_window_arms:
             hits, nulls, cl_elig = [], [], []
             for f in folds:
                 y_nm = f["y_te_nm"]
@@ -1353,9 +1969,11 @@ def compute_decision_ranking_and_samechem_loso(
                     p_nm = 10.0 ** np.clip(p_log, -1.0, 5.0)
                 else:
                     p_nm = 10.0 ** np.clip(tab_preds[arm][part]["y_pred"], -1.0, 5.0)
-                # Rank by predicted distance to window midpoint
-                pick = int(np.argmin(np.abs(p_nm - mid)))
-                hits.append(float(in_w[pick]))
+                # Rank by predicted distance to window midpoint with exact uniform tie-averaging
+                dist = np.abs(p_nm - mid)
+                min_d = float(np.min(dist))
+                tied = np.abs(dist - min_d) <= 1e-10
+                hits.append(float(in_w[tied].mean()))
                 nulls.append(float(in_w.mean()))
                 cl_elig.append(exp_map.loc[f["fold_idx"], "cluster_L1"])
             h_arr, n_arr = np.array(hits), np.array(nulls)
@@ -1368,6 +1986,14 @@ def compute_decision_ranking_and_samechem_loso(
                 "diff_L1_ci95": [b_diff["ci95_lo"], b_diff["ci95_hi"]],
                 "diff_L1_p": b_diff["p_boot"],
             }
+            w6_arms.append(arm)
+            w6_ps.append(b_diff["p_boot"])
+            all12_keys.append((wname, arm))
+            all12_ps.append(b_diff["p_boot"])
+        for arm, p_adj in zip(w6_arms, bh_adjust(w6_ps)):
+            window_out[wname][arm]["diff_L1_p_bh6"] = p_adj
+    for (wname, arm), p_adj12 in zip(all12_keys, bh_adjust(all12_ps)):
+        window_out[wname][arm]["diff_L1_p_bh12"] = p_adj12
 
     # Same-chemistry multi-ratio pairs: per-study breakdown + leave-one-study-out (LOSO)
     sc_df = pd.read_csv(FOLLOW_ON / "same_chemistry_pairs_p3_v1_1_1.csv")
@@ -1463,6 +2089,7 @@ def main():
     exposure_df = pd.read_csv(EXPOSURE_CSV)
 
     folds = build_p3_targets_and_splits(rows_df, parts_df, fold_sum_df)
+    import tree_runner_v1 as T
     if (PKG / "data" / "LNP_Atlas_Clean_Cohort_712.csv").exists():
         tree_data = T.TreeData(str(PKG))
     else:
@@ -1476,12 +2103,18 @@ def main():
             shutil.copytree(PKG / "manifest_v1.1", stage / "manifest_v1.1")
             tree_data = T.TreeData(str(stage))
     saved = load_saved_predictions()
+    # Hard parity assertion: verify ddof=1 z-targets match archived G0c y_true to machine precision on all 36 P3 folds
+    for f in folds:
+        g_yt = saved["P3"]["G0c"][f["partition"]][0]["y_true"]
+        max_err = float(np.max(np.abs(f["y_te_z"] - g_yt)))
+        # Hard parity assertion: verify ddof=1 z-targets match archived float32 G0c y_true on all 36 P3 folds
+        assert max_err < 1e-6, f"z-target parity mismatch on {f['partition']}: {max_err}"
 
     print("1/7 Running interpretable single-variable, ablated tabular, GAM, and low-dim chemical baselines...")
     sec1 = run_tabular_and_lowdim_baselines(rows_df, folds, tree_data)
 
     print("2/7 Computing L1/L2 cluster-aware inference, co-primary drop-undefined, and complete NSE ladder...")
-    sec2 = summarize_p3_arms_and_clusters(saved["P3"], sec1["preds"], folds, exposure_df)
+    sec2 = summarize_p3_arms_and_clusters(saved["P3"], sec1["preds"], folds, exposure_df, rows_df)
     sec2b = compute_nse_and_like_for_like_ladder(saved, folds, exposure_df)
 
     print("3/7 Integrating manual ratio-heuristic audit, stratified performance, and role-flip noise curve...")
@@ -1496,8 +2129,11 @@ def main():
     print("6/7 Computing decision-analytic ranking, target-window screening, and same-chemistry LOSO...")
     sec6 = compute_decision_ranking_and_samechem_loso(rows_df, folds, saved["P3"], sec1["preds"], exposure_df)
 
-    print("7/7 Reconciling 30-test study-difficulty BH table...")
+    print("7/8 Reconciling 30-test study-difficulty BH table...")
     sec7 = reconcile_study_difficulty()
+
+    print("8/8 Running strict Leave-One-Author-Cluster-Out (L1-LOCO) sensitivity audit...")
+    sec8 = compute_l1_loco_sensitivity(rows_df, folds, tree_data, sec1["preds"], exposure_df)
 
     # Strip large raw prediction arrays before dumping JSON; save tabular P3 predictions to CSV for deposit
     tab_pred_rows = []
@@ -1519,6 +2155,7 @@ def main():
         "raw_size_and_kshot": sec5,
         "decision_ranking_and_samechem": sec6,
         "study_difficulty_reconciled": sec7,
+        "l1_loco_sensitivity": sec8,
     }
     out_json = OUT_DIR / "V12_OPTIONA_METRICS.json"
     out_json.write_text(json.dumps(payload, indent=2), encoding="utf-8")
@@ -1529,7 +2166,10 @@ def main():
     lines.append("| Model | 36-Study Mean ρ | L1-Cluster 95% CI | L1-Cluster-Equal ρ | Row-Wt ρ | Pooled ρ | Drop-Undef ρ (k folds) |")
     lines.append("|---|---:|---|---:|---:|---:|---:|")
     show_order = [
-        "G0c", "A1", "C1", "C2", "NSE", "T1-XGB-nst", "T1-LGB-def", "T1-RF-nst",
+        "G0c", "A1", "C1", "C2", "NSE", "T1-XGB-nst", "T1-LGB-nst", "T1-LGB-def", "T1-RF-nst",
+        "Tab12-RF-nst", "Tab12-LGB-nst", "Tab12-XGB-nst",
+        "Desc44-Tab12-RF-nst", "Desc44-Tab12-LGB-nst", "Desc44-Tab12-XGB-nst",
+        "Nearest-Analog-z",
         "Rule-NegPEG", "Rule-NegFlow", "Rule-PosIon", "Rule-PosHelp", "Rule-PosSter", "Rule-NegFRR",
         "Tab-RatioOnly-Ridge", "Tab-ProcessOnly-Ridge", "Tab-MissingOnly-Ridge", "Tab-RatioProc-Ridge",
         "Tab-12-Ridge", "Tab-12-Ridge-Fixed10", "Tab-12-ElasticNet", "Tab-12-Interactions-Ridge",
@@ -1615,6 +2255,19 @@ def main():
     lines.append("\n## 8. Learning Curve (Tab-12-Ridge)")
     lines.append("- " + ", ".join(f"k={r['k_train_studies']}: {r['Tab12_Ridge_mean_rho']:+.3f}" for r in sec1["learning_curve"]))
     lines.append(f"\n## 9. Fold 13 Dedup Sensitivity: Δfold13={sec1['fold13_dedup_sensitivity']['delta_fold13']:+.5f}, Δ36-mean={sec1['fold13_dedup_sensitivity']['delta_36fold_mean']:+.6f}")
+    lines.append("\n## 10. Strict Leave-One-Author-Cluster-Out (L1-LOCO) Sensitivity Audit")
+    lines.append(
+        f"- Affected folds (training L1 siblings dropped): **{sec8['n_folds_with_train_L1_siblings_dropped']}/36** "
+        f"(total exposed L1 folds: {sec8['n_folds_exposed_L1_any']}/36; mean rows dropped on affected folds: {sec8['mean_train_rows_dropped_on_affected_folds']:.1f})."
+    )
+    lines.append("| Model | P3 (36-Study ρ) | L1-LOCO (36-Study ρ, L1 CI) | Δ (P3 − LOCO) | L1 p (BH-9) | Affected-Folds P3 vs LOCO (Δ, L1 p) |")
+    lines.append("|---|---:|---|---:|---:|---|")
+    for mname, r in sec8["arms"].items():
+        lines.append(
+            f"| {mname} | {r['p3_mean_rho_36']:+.4f} | {r['l1_loco_mean_rho_36']:+.4f} [{r['l1_loco_L1_ci95'][0]:+.3f}, {r['l1_loco_L1_ci95'][1]:+.3f}] | "
+            f"{r['diff_p3_minus_loco_36']:+.4f} | {r['diff_36_L1_p']:.4f} ({r['diff_36_L1_p_bh9']:.4f}) | "
+            f"{r['train_exposed_p3_mean']:+.4f} vs {r['train_exposed_loco_mean']:+.4f} (Δ={r['diff_train_exposed']:+.4f}, p={r['diff_train_exposed_L1_p']:.4f}) |"
+        )
 
     summary_md = "\n".join(lines) + "\n"
     (OUT_DIR / "OPTIONA_SUMMARY_REPORT.md").write_text(summary_md, encoding="utf-8")
